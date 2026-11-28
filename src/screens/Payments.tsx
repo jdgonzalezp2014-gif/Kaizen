@@ -31,7 +31,7 @@ type Action = { id: string; session_id: string; kind: 'refund' | 'release' | 'ca
 type Checkin = { reservationId: string; listingId: string | null; source: string; completedAt: string; pick: ProtectionPick; depositOn: boolean | null };
 type Listing = { id: string; name: string; deposit: number | null; picks: ProtectionPick[] };
 export type Pending = { key: string; reservationId: string; chargeId: string | null; guest: string | null; unit: string | null; what: string;
-  amount: number | null; method: 'rc' | 'card'; since: string; said: boolean; rcUrl?: string | null; lastReminder: { at: string; by: string } | null; draft: string };
+  amount: number | null; method: 'rc' | 'card'; since: string; said: boolean; rcUrl?: string | null; claimId?: string | null; lastReminder: { at: string; by: string } | null; draft: string };
 export interface Overview { days: number; payments: DeskPayment[]; pending: Pending[]; charges: Charge[]; actions: Action[]; checkins: Checkin[]; listings: Listing[]; hostawayRead: boolean }
 
 const STATE: Record<GuestPayment['status'], string> = { paid: '✓ Paid', held: '○ Held', refunded: '↺ Refunded', released: '○ Released' };
@@ -199,6 +199,7 @@ export function Payments({ canAct }: { canAct: boolean }) {
 function PendingTable({ rows, canAct, onDone }: { rows: Pending[]; canAct: boolean; onDone: () => void }) {
   const [remind, setRemind] = useState<Pending | null>(null);
   const [check, setCheck] = useState<Pending | null>(null);
+  const [drop, setDrop] = useState<Pending | null>(null);
   return <>
     <div className="table-wrap">
       <table className="money-table">
@@ -211,11 +212,14 @@ function PendingTable({ rows, canAct, onDone }: { rows: Pending[]; canAct: boole
             <td>{p.method === 'rc' ? <RcLink url={p.rcUrl} /> : 'Card'}{p.said && <small> · ! says paid — check Airbnb</small>}</td>
             <td>{p.lastReminder ? `${day(p.lastReminder.at)} · ${who(p.lastReminder.by)}` : '—'}</td>
             {canAct && <td>{p.method === 'rc' && p.chargeId && <button className="chip" onClick={() => setCheck(p)}>{p.said ? '! Check…' : 'Check…'}</button>}
-              <button className="chip" onClick={() => setRemind(p)}>Remind…</button></td>}
+              <button className="chip" onClick={() => setRemind(p)}>Remind…</button>
+              {p.claimId && <a className="chip" href={`?claim=${encodeURIComponent(p.claimId)}`} target="_blank" rel="noreferrer" title="The case this charge came from">Case ↗</a>}
+              <button className="chip" onClick={() => setDrop(p)}>Cancel…</button></td>}
           </tr>))}</tbody>
       </table>
     </div>
     {remind && <RemindDialog p={remind} onClose={() => setRemind(null)} onDone={() => { setRemind(null); onDone(); }} />}
+    {drop && <DropDialog p={drop} onClose={() => setDrop(null)} onDone={() => { setDrop(null); onDone(); }} />}
     {check && <RcDialog p={check} onClose={() => setCheck(null)} onDone={() => { setCheck(null); onDone(); }} />}
   </>;
 }
@@ -265,6 +269,38 @@ function RcDialog({ p, onClose, onDone }: { p: Pending; onClose: () => void; onD
       <div className="row-controls"><span className="rb-spacer" />
         <button className="chip" disabled={busy} onClick={() => go('rc-not-there')}>✕ Not received</button>
         <button className="primary" disabled={busy || !(n > 0)} onClick={() => go('rc-received')}>{busy ? 'Saving…' : `✓ Confirm ${money2(n || 0)} received`}</button></div>
+    </Modal>
+  );
+}
+
+/**
+ * Off the Pending list (owner, 2026-11-27: "it should be possible to cancel"). A team charge is cancelled — its pay link
+ * stops working and the guest's page no longer asks for it. A check-in bill is only taken off this list, not charged; the
+ * guest's own page does not change, and it comes back if the guest changes the picks.
+ */
+function DropDialog({ p, onClose, onDone }: { p: Pending; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const charge = !!p.chargeId;
+  const go = async () => {
+    setBusy(true); setErr('');
+    const r = await (charge ? paymentAction({ action: 'cancel-charge', id: p.chargeId! })
+      : paymentAction({ action: 'dismiss', reservationId: p.reservationId, reason: reason.trim() || undefined })).catch(e => ({ ok: false, message: String(e) }));
+    setBusy(false);
+    if (r.ok) onDone(); else setErr(r.message ?? 'Not saved.');
+  };
+  return (
+    <Modal title={`${charge ? 'Cancel the charge' : 'Do not charge'} — ${p.guest ?? 'guest'}`} onClose={onClose}>
+      <p className="note">{p.unit ?? '—'} · {p.what.replace(/^./, c => c.toUpperCase())}{p.amount != null ? ` ${money2(p.amount)}` : ''} · since {day(p.since)}</p>
+      <p className="note">{charge
+        ? `The charge is cancelled: its pay link stops working and the guest's page no longer asks for it.${p.method === 'rc' ? ' Withdraw the request in Airbnb too.' : ''}`
+        : "It leaves this list and nobody chases it. The guest's own page does not change; it comes back here if the guest changes the picks."}</p>
+      {!charge && <label className="field">Why <small className="note">(optional)</small><input value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. paid in cash, owner's guest" /></label>}
+      {err && <p className="banner error">{err}</p>}
+      <div className="row-controls"><span className="rb-spacer" />
+        <button className="chip" disabled={busy} onClick={onClose}>Keep it</button>
+        <button className="primary" disabled={busy} onClick={go}>{busy ? 'Saving…' : charge ? 'Cancel the charge' : 'Do not charge'}</button></div>
     </Modal>
   );
 }
