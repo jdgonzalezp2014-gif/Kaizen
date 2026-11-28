@@ -24,13 +24,14 @@ function GuestLink({ name, reservationId }: { name: string | null; reservationId
 
 export type DeskPayment = GuestPayment & { createdAt: string; followUps: { id: string; status: string; done: boolean }[]; hold: number; holdEndsOn: string | null; refundable: number };
 type Charge = { id: string; claim_id: string; reservation_id: string; unit_name: string | null; guest: string | null; label: string; amount: number;
-  status: 'pending' | 'paid' | 'cancelled'; method: string; created_by: string; created_at: string; paid_at: string | null; cancelled_at: string | null; cancelled_by: string | null };
+  status: 'pending' | 'paid' | 'cancelled'; method: string; created_by: string; created_at: string; paid_at: string | null; cancelled_at: string | null; cancelled_by: string | null;
+  /** The Airbnb request's own link, pasted by the team (131); null = the Resolution Center list. */ rc_url: string | null };
 type Action = { id: string; session_id: string; kind: 'refund' | 'release' | 'capture'; amount: number; reason: string | null; created_by: string; created_at: string;
   guest: string | null; unit_name: string | null; livemode: boolean | null };
 type Checkin = { reservationId: string; listingId: string | null; source: string; completedAt: string; pick: ProtectionPick; depositOn: boolean | null };
 type Listing = { id: string; name: string; deposit: number | null; picks: ProtectionPick[] };
 export type Pending = { key: string; reservationId: string; chargeId: string | null; guest: string | null; unit: string | null; what: string;
-  amount: number | null; method: 'rc' | 'card'; since: string; said: boolean; lastReminder: { at: string; by: string } | null; draft: string };
+  amount: number | null; method: 'rc' | 'card'; since: string; said: boolean; rcUrl?: string | null; lastReminder: { at: string; by: string } | null; draft: string };
 export interface Overview { days: number; payments: DeskPayment[]; pending: Pending[]; charges: Charge[]; actions: Action[]; checkins: Checkin[]; listings: Listing[]; hostawayRead: boolean }
 
 const STATE: Record<GuestPayment['status'], string> = { paid: '✓ Paid', held: '○ Held', refunded: '↺ Refunded', released: '○ Released' };
@@ -138,7 +139,7 @@ export function Payments({ canAct }: { canAct: boolean }) {
               <tbody>{data.charges.map(c => (
                 <tr key={c.id}>
                   <td>{day(c.created_at)}</td><td><GuestLink name={c.guest} reservationId={c.reservation_id} /></td><td>{c.unit_name ?? '—'}</td><td>{c.label}</td>
-                  <td>{c.method === 'rc' ? 'Airbnb RC' : 'Card link'}</td><td className="n">{money2(c.amount)}</td>
+                  <td>{c.method === 'rc' ? <RcLink url={c.rc_url} /> : 'Card link'}</td><td className="n">{money2(c.amount)}</td>
                   <td>{c.status === 'paid' ? `✓ Paid ${day(c.paid_at)}` : c.status === 'cancelled' ? `✕ Cancelled · ${who(c.cancelled_by)}` : '○ Pending'}</td>
                   {canAct && <td>{c.status === 'pending' && <button className="chip" onClick={() => setAsk({ kind: 'cancel-charge', c })}>Cancel</button>}</td>}
                 </tr>))}</tbody>
@@ -207,7 +208,7 @@ function PendingTable({ rows, canAct, onDone }: { rows: Pending[]; canAct: boole
             <td>{day(p.since)}</td><td><GuestLink name={p.guest} reservationId={p.reservationId} /></td><td>{p.unit ?? '—'}</td>
             <td>{p.what.replace(/^./, c => c.toUpperCase())}</td>
             <td className="n">{p.amount != null ? money2(p.amount) : '—'}</td>
-            <td>{p.method === 'rc' ? 'Airbnb RC' : 'Card'}{p.said && <small> · ! says paid — check Airbnb</small>}</td>
+            <td>{p.method === 'rc' ? <RcLink url={p.rcUrl} /> : 'Card'}{p.said && <small> · ! says paid — check Airbnb</small>}</td>
             <td>{p.lastReminder ? `${day(p.lastReminder.at)} · ${who(p.lastReminder.by)}` : '—'}</td>
             {canAct && <td>{p.method === 'rc' && p.chargeId && <button className="chip" onClick={() => setCheck(p)}>{p.said ? '! Check…' : 'Check…'}</button>}
               <button className="chip" onClick={() => setRemind(p)}>Remind…</button></td>}
@@ -215,19 +216,31 @@ function PendingTable({ rows, canAct, onDone }: { rows: Pending[]; canAct: boole
       </table>
     </div>
     {remind && <RemindDialog p={remind} onClose={() => setRemind(null)} onDone={() => { setRemind(null); onDone(); }} />}
-    {check && <RcDialog p={check} link={AIRBNB_RC} onClose={() => setCheck(null)} onDone={() => { setCheck(null); onDone(); }} />}
+    {check && <RcDialog p={check} onClose={() => setCheck(null)} onDone={() => { setCheck(null); onDone(); }} />}
   </>;
 }
 
 const AIRBNB_RC = 'https://www.airbnb.com/resolutions';
+/** "Airbnb RC" — a link to the request itself when the team pasted it (owner, 2026-11-27), else plain text. */
+const RcLink = ({ url }: { url: string | null | undefined }) =>
+  url ? <a href={url} target="_blank" rel="noreferrer" title="This request in Airbnb's Resolution Center">Airbnb RC ↗</a> : <>Airbnb RC</>;
 
 /**
  * An Airbnb Resolution Center request, checked from the stay (owner, 2026-11-26): open Airbnb, then confirm or deny.
  * Confirmed → the case is paid and Kaizen sets Hostaway up (early check-in hour, late check-out, nights); denied → the guest's
  * "I already paid" is taken back and their stay page shows it pending again.
  */
-function RcDialog({ p, link, onClose, onDone }: { p: Pending; link: string; onClose: () => void; onDone: () => void }) {
+function RcDialog({ p, onClose, onDone }: { p: Pending; onClose: () => void; onDone: () => void }) {
   const [amount, setAmount] = useState(String(p.amount ?? ''));
+  const [url, setUrl] = useState(p.rcUrl ?? '');
+  const [saved, setSaved] = useState(p.rcUrl ?? '');
+  const link = saved || AIRBNB_RC;
+  const saveUrl = async () => {
+    setBusy(true); setErr('');
+    const r = await paymentAction({ action: 'rc-link', id: p.chargeId!, url: url.trim() }).catch(e => ({ ok: false, message: String(e) }));
+    setBusy(false);
+    if (r.ok) { setSaved(url.trim()); p.rcUrl = url.trim() || null; } else setErr(r.message ?? 'Not saved.');
+  };
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const go = async (action: 'rc-received' | 'rc-not-there') => {
@@ -242,7 +255,10 @@ function RcDialog({ p, link, onClose, onDone }: { p: Pending; link: string; onCl
     <Modal title={`Airbnb payment — ${p.guest ?? 'guest'}`} onClose={onClose}>
       <p className="note">{p.unit ?? '—'} · {p.what.replace(/^./, c => c.toUpperCase())} {p.amount != null ? money2(p.amount) : ''} · requested {day(p.since)}
         {p.said ? ' · ! the guest says it is paid' : ''}</p>
-      <p><a href={link} target="_blank" rel="noreferrer">Open it in Airbnb ↗</a> <small className="note">— Resolution Center: is the request paid?</small></p>
+      <p><a href={link} target="_blank" rel="noreferrer">{saved ? 'Open the request in Airbnb ↗' : 'Open the Resolution Center ↗'}</a> <small className="note">— is the request paid?</small></p>
+      <label className="field">Request link <small className="note">(optional — the request's page in Airbnb, so the team opens it straight away)</small>
+        <span className="row-controls"><input type="url" placeholder="https://www.airbnb.com/resolutions/…" value={url} onChange={e => setUrl(e.target.value)} />
+          <button className="chip" disabled={busy || url.trim() === saved} onClick={saveUrl}>{url.trim() ? 'Save link' : 'Clear'}</button></span></label>
       <label className="field">Received<input type="number" min="0.01" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} /></label>
       <small className="note">Confirm: the case is marked paid and Kaizen sets it up in Hostaway (the hour, the nights). Not received: the guest sees it pending again.</small>
       {err && <p className="banner error">{err}</p>}

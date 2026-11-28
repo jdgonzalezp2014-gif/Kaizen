@@ -8,6 +8,7 @@
  *                               · { action: 'keep', id, amount, reason } · { action: 'cancel-charge', id }
  *                               · { action: 'remind', reservationId, body, what, amount } (a message to the guest)
  *                               · { action: 'rc-received', id, amount? } · { action: 'rc-not-there', id } (an Airbnb request)
+ *                               · { action: 'rc-link', id, url } (that request's own Airbnb link, '' clears it — 131)
  *  GET  /api/payments?reservation=ID — one stay's payments and what it still owes (the CRM's reservation card).
  *
  * Pending (owner, 2026-11-26: "a guest picked the waiver but did not pay it"): a check-in bill picked and not paid by card,
@@ -45,7 +46,8 @@ export async function paymentsOverview(sql: SqlFn, ek: string, days: number) {
     // The set-up to-do of an extra paid in the portal names its Stripe session (guest-pay.ts extraTodo).
     sql`SELECT id::text AS id, status, description FROM todos WHERE account_id = 1 AND created_by = 'Guest portal' AND created_at >= ${since}::timestamptz - interval '1 day'` as Promise<TodoRow[]>,
     sql`SELECT id::text AS id, claim_id::text AS claim_id, reservation_id, unit_name, guest, label, amount::float8 AS amount, status, method,
-               created_by, created_at::text AS created_at, paid_at::text AS paid_at, cancelled_at::text AS cancelled_at, cancelled_by
+               created_by, created_at::text AS created_at, paid_at::text AS paid_at, cancelled_at::text AS cancelled_at, cancelled_by,
+               to_jsonb(upsell_charges)->>'rc_url' AS rc_url
           FROM upsell_charges WHERE account_id = 1 AND (created_at >= ${since} OR status = 'pending') ORDER BY created_at DESC LIMIT 300` as Promise<Record<string, unknown>[]>,
     (sql`SELECT a.id::text AS id, a.session_id, a.kind, a.amount::float8 AS amount, a.reason, a.created_by, a.created_at::text AS created_at,
                p.guest, p.unit_name, p.livemode
@@ -105,7 +107,7 @@ export async function reservationPayments(sql: SqlFn, encryptionKey: string, res
 
 export interface Pending {
   key: string; reservationId: string; chargeId: string | null; guest: string | null; unit: string | null; what: string; amount: number | null;
-  method: 'rc' | 'card'; since: string; said: boolean; lastReminder: { at: string; by: string } | null; draft: string;
+  method: 'rc' | 'card'; since: string; said: boolean; rcUrl: string | null; lastReminder: { at: string; by: string } | null; draft: string;
 }
 
 const PICK_WORD: Record<string, string> = { waiver: 'damage waiver', deposit: 'security deposit' };
@@ -119,12 +121,12 @@ const TEST_ID = '^77[0-9]{18}$';
 async function pendingFor(sql: SqlFn, ek: string, reservationId: string | null): Promise<Pending[]> {
   const one = reservationId ?? '';
   const [charges, flows, reminders] = await Promise.all([
-    sql`SELECT u.id::text AS id, u.reservation_id, u.unit_name, u.guest, u.label, u.item, u.amount::float8 AS amount, u.method, u.created_at::text AS created_at,
+    sql`SELECT u.id::text AS id, u.reservation_id, u.unit_name, u.guest, u.label, u.item, u.amount::float8 AS amount, u.method, u.created_at::text AS created_at, to_jsonb(u)->>'rc_url' AS rc_url,
                EXISTS (SELECT 1 FROM work_updates w WHERE w.account_id = 1 AND w.subject = 'claim' AND w.subject_id = u.claim_id::text
                         AND w.kind = 'note' AND w.body LIKE ${`${SAID_PAID}%`}) AS said
           FROM upsell_charges u WHERE u.account_id = 1 AND u.status = 'pending' AND (${one} = '' OR u.reservation_id = ${one})
          ORDER BY u.created_at DESC LIMIT 200` as Promise<{ id: string; reservation_id: string; unit_name: string | null; guest: string | null; label: string;
-           item: string; amount: number; method: string; created_at: string; said: boolean }[]>,
+           item: string; amount: number; method: string; created_at: string; rc_url: string | null; said: boolean }[]>,
     sql`SELECT f.reservation_id, f.flow->>'protection' AS protection, f.flow->'extras' AS extras, f.updated_at::text AS updated_at, un.name AS unit,
                (SELECT e.guest FROM guest_events e WHERE e.account_id = 1 AND e.reservation_id = f.reservation_id AND e.guest IS NOT NULL ORDER BY e.id DESC LIMIT 1) AS guest
           FROM guest_flows f LEFT JOIN units un ON un.account_id = 1 AND un.id::text = f.listing_id
@@ -147,7 +149,7 @@ async function pendingFor(sql: SqlFn, ek: string, reservationId: string | null):
     const method = c.method === 'rc' ? 'rc' : 'card';
     const link = await portalFor(sql, ek, c.reservation_id).catch(() => null);
     out.push({ key: `c${c.id}`, reservationId: c.reservation_id, chargeId: c.id, guest: c.guest, unit: c.unit_name, what, amount: Number(c.amount), method,
-      since: c.created_at, said: c.said, lastReminder: last.get(c.reservation_id) ?? null,
+      since: c.created_at, said: c.said, rcUrl: c.rc_url, lastReminder: last.get(c.reservation_id) ?? null,
       draft: reminderText({ first: first(c.guest), unit: c.unit_name, what, amount: Number(c.amount), method, link }) });
   }
   for (const f of flows) {
@@ -155,7 +157,7 @@ async function pendingFor(sql: SqlFn, ek: string, reservationId: string | null):
     const what = [f.protection ? PICK_WORD[f.protection] : null, extras ? `${extras} extra${extras === 1 ? '' : 's'}` : null].filter(Boolean).join(' and ') || 'online check-in payment';
     const link = await portalFor(sql, ek, f.reservation_id).catch(() => null);
     out.push({ key: `f${f.reservation_id}`, reservationId: f.reservation_id, chargeId: null, guest: f.guest, unit: f.unit, what, amount: null, method: 'card',
-      since: f.updated_at, said: false, lastReminder: last.get(f.reservation_id) ?? null,
+      since: f.updated_at, said: false, rcUrl: null, lastReminder: last.get(f.reservation_id) ?? null,
       draft: reminderText({ first: first(f.guest), unit: f.unit, what, amount: null, method: 'card', link }) });
   }
   return out.sort((a, b) => b.since.localeCompare(a.since));
@@ -206,6 +208,7 @@ export async function paymentAction(sql: SqlFn, env: Env, b: Record<string, unkn
   // paid and Hostaway is set up (the hour, the nights…, charge-settle.ts); not there → the guest sees it pending again.
   if (action === 'rc-received') return rcReceived(sql, ek, String(b.id ?? ''), b.amount, who);
   if (action === 'rc-not-there') return rcNotThere(sql, String(b.id ?? ''), who);
+  if (action === 'rc-link') return rcLink(sql, String(b.id ?? ''), b.url);
   const id = String(b.id ?? '');
   if (!/^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(id)) return fail('Which payment?');
   const p = await paymentOf(sql, id);
@@ -246,4 +249,17 @@ export async function paymentAction(sql: SqlFn, env: Env, b: Record<string, unkn
 
   await recordSession(sql, k.key, id, ek).catch(() => null);
   return { ok: true as const };
+}
+
+/** The Airbnb request's own link on a pending RC charge (owner, 2026-11-27): an airbnb.* https address, or '' to clear it. */
+async function rcLink(sql: SqlFn, id: string, raw: unknown) {
+  if (!/^\d{1,12}$/.test(id)) return fail('Which charge?');
+  const url = typeof raw === 'string' ? raw.trim() : '';
+  if (url) {
+    let u: URL;
+    try { u = new URL(url); } catch { return fail('That is not a link.'); }
+    if (u.protocol !== 'https:' || !/(^|\.)airbnb\.[a-z.]+$/i.test(u.hostname) || url.length > 500) return fail('Paste the Airbnb link (https://www.airbnb.com/…).');
+  }
+  const rows = await sql`UPDATE upsell_charges SET rc_url = ${url || null} WHERE account_id = 1 AND id::text = ${id} AND method = 'rc' RETURNING id` as unknown[];
+  return rows.length ? { ok: true as const } : fail('No such Airbnb charge.', 404);
 }
