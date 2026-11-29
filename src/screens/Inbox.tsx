@@ -423,7 +423,7 @@ function StayPayments({ reservationId, canRefund, airbnbLink }: { reservationId:
   }, [reservationId, n]);
   const held = (list ?? []).filter(p => p.status === 'held');
   return (
-    <Fold title="Payments" urgent count={held.length + pending.length}
+    <Fold title="Payments" urgent count={held.length + pending.length} done={(list ?? []).length - held.length}
       hint={<>What this guest paid in the guest portal by card: the waiver, the deposit (held on the card, not charged) and each extra.
         <b> Release</b> lets a held deposit go; <b>Keep…</b> charges part of it for damage and lets the rest go; <b>Refund…</b> gives money back
         on a paid line. A hold lasts about 7 days. <b>Pending</b> is what the guest still owes; <b>Remind…</b> sends them a message with their
@@ -479,13 +479,16 @@ function PendingMini({ rows, rcLink }: { rows: Pending[]; rcLink?: string | null
 }
 const PAY_STATE = { paid: 'Paid', held: 'Held on the card', refunded: 'Refunded', released: 'Released' } as const;
 
-function Fold({ title, count, hint, onAdd, addLabel, urgent = false, children }: { title: string; count: number; hint: ReactNode; onAdd?: () => void; addLabel?: string; urgent?: boolean; children: ReactNode }) {
+function Fold({ title, count, done, hint, onAdd, addLabel, urgent = false, children }: { title: string; count: number; done?: number; hint: ReactNode; onAdd?: () => void; addLabel?: string; urgent?: boolean; children: ReactNode }) {
   const hot = urgent && count > 0;
+  // Owner, 2026-11-29: two counts where there is a done side — completed (plain, with a check) and pending (red "!", only while any).
+  const split = done !== undefined;
   return (
     <details className={hot ? 'ix-card ix-fold hot' : 'ix-card ix-fold'}>
-      <summary><h4>{title} {hot
-        ? <span className="ix-count hot" title={`${count} open — still to do`}><Icon n="alert" />{count}</span>
-        : <span className="ix-count">{count}</span>}<Hint>{hint}</Hint>
+      <summary><h4>{title} {split && (done > 0 || !hot) && <span className="ix-count" title={`${done} completed`}>{done > 0 && <Icon n="check" />}{done}</span>}
+        {hot
+          ? <span className="ix-count hot" title={`${count} pending — still to do`}><Icon n="alert" />{count}</span>
+          : !split && <span className="ix-count">{count}</span>}<Hint>{hint}</Hint>
         {onAdd && <button type="button" className="ix-add" aria-label={addLabel ?? 'Add'} onClick={e => { e.preventDefault(); onAdd(); }}>+</button>}</h4></summary>
       {children}
     </details>
@@ -718,7 +721,7 @@ function StayPanel({ row, stage, thread, canTodos, canClaims, canSend, canPaymen
       {row.reservationId && canPayments && <StayPayments key={row.reservationId} reservationId={row.reservationId} canRefund={canRefund}
         airbnbLink={links.channel?.url ?? null} />}
 
-      {row.reservationId && canTodos && <Fold title="Work" urgent count={tasks.filter(t => !t.done).length} onAdd={() => open('work')} addLabel="Add a task, repair or purchase"
+      {row.reservationId && canTodos && <Fold title="Work" urgent count={tasks.filter(t => !t.done).length} done={tasks.filter(t => t.done).length} onAdd={() => open('work')} addLabel="Add a task, repair or purchase"
         hint={<>The team's work tied to this stay — the same as Operations → To-do. The + makes a <b>Task</b>, a <b>Repair</b> (work order) or a <b>Purchase</b>
           (purchase order) for this listing and this guest.</>}>
         <ul className="ix-tasks">
@@ -732,14 +735,14 @@ function StayPanel({ row, stage, thread, canTodos, canClaims, canSend, canPaymen
         {thread && !tasks.length && <p className="note">None for this stay.</p>}
       </Fold>}
 
-      {row.reservationId && canClaims && <Fold title="Claims" urgent count={claims.filter(c => !closedCase(c.status)).length} onAdd={() => open('claim')} addLabel="Start a claim"
+      {row.reservationId && canClaims && <Fold title="Claims" urgent count={claims.filter(c => !closedCase(c.status)).length} done={claims.filter(c => closedCase(c.status)).length} onAdd={() => open('claim')} addLabel="Start a claim"
         hint={<>Guest complaints and damage for this stay (damage, cleanliness, noise…) — the same cases as Claims &amp; upselling. The + starts one; its
           repairs and purchases are added from the case.</>}>
         <CaseList cases={claims} onOpen={onClaim} />
         {thread && !claims.length && <p className="note">None for this stay.</p>}
       </Fold>}
 
-      {row.reservationId && (canClaims || canSend) && <Fold title="Upselling" urgent count={upsells.filter(c => !closedCase(c.status)).length} onAdd={canClaims ? () => open('upsell') : undefined} addLabel="Add an upsell"
+      {row.reservationId && (canClaims || canSend) && <Fold title="Upselling" urgent count={upsells.filter(c => !closedCase(c.status)).length} done={upsells.filter(c => closedCase(c.status)).length} onAdd={canClaims ? () => open('upsell') : undefined} addLabel="Add an upsell"
         hint={<>What this guest pays on top (pet fee, early check-in, late checkout…) — cases in Claims &amp; upselling, counted in Revenue once the money is
           entered as received. The + goes on to <b>charge the guest</b>: a card pay link (the guest also sees it on their stay page), or on Airbnb the
           Resolution Center; Kaizen sets the nights or the hour up in Hostaway once it is paid. <b>Extend stay</b>

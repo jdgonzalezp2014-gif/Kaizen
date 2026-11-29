@@ -214,6 +214,7 @@ or answer; for now a draft that can be sent or not; later it takes care of it."
   them) for anything still open on the stay — open to-dos, open claims, an upsell charge not paid yet (Airbnb Resolution Center or the
   Stripe link: the case stays Open until it is marked Paid) — `pendingOf` / `caseLine`, claims only for people with `claims`. It replaces
   the red to-dos count on the right. The stay's **Upselling** fold is red with "!" while a charge is open, like Work and Claims.
+  2026-11-29: Payments, Work, Claims and Upselling show two counts — completed (plain, with a check) and pending (red "!", only while any). Scheduled keeps one.
   The stay card shows Hostaway's check-in / check-out **hours** under the dates; an open (unpaid) Early / Late check-in or Late checkout
   case marks that hour amber "! · not paid" (Hostaway's hour moves only once the charge is paid — §178). Needs `claims` to see the mark.
   2026-11-27 (owner): each hour is a dropdown — picking one POSTs `/api/turnover` `set.checkinTime/checkoutTime` (same as the
