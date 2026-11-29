@@ -648,6 +648,9 @@ function StayPanel({ row, stage, thread, canTodos, canClaims, canSend, canPaymen
         {fact('globe', 'Channel', row.channel ? channelLabel(row.channel) : '—')}
         {fact('phone', thread?.phoneConfirmed ? 'Phone · confirmed by guest' : 'Phone', thread?.phone ?? '—')}
         {row.reservationId && fact('clipboard', 'Reservation', `#${row.reservationId}`)}
+        {/* Owner, 2026-11-29: the channel's own code (Airbnb HM…) at hand — a click copies it. */}
+        {row.channelCode && fact('receipt', `${row.channel ? channelLabel(row.channel) : 'Channel'} code`,
+          <button type="button" className="ix-code" title="Copy" onClick={e => { const b = e.currentTarget; void navigator.clipboard?.writeText(row.channelCode!).then(() => { b.dataset.copied = '1'; setTimeout(() => { delete b.dataset.copied; }, 1200); }); }}>{row.channelCode}</button>)}
         {row.reservationId && (() => {
           const paid = /^paid$/i.test(row.payment ?? ''), signed = row.agreement === 'signed';
           // Owner, 2026-11-27: icons, the word on hover — green check when done, the thing's own icon while not.

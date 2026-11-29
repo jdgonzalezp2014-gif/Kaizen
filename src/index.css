@@ -3837,6 +3837,10 @@ a.gx-tile { text-decoration: none; }
 .ix-fact { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 8px; font-size: var(--fs-footnote); color: var(--muted); }
 .ix-fact .icon { width: 15px; height: 15px; }
 .ix-fact b { color: var(--ink); font-weight: 550; text-transform: capitalize; }
+.ix-code { all: unset; cursor: copy; color: var(--ink); font-weight: 550; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.ix-code:hover { text-decoration: underline dotted; }
+.ix-code:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; border-radius: 3px; }
+.ix-code[data-copied]::after { content: " ✓ copied"; color: var(--muted); font-weight: 400; }
 .ix-done-flags { display: flex; gap: 2px; padding-top: 8px; border-top: 1px solid var(--line); }
 .ix-add { margin-left: auto; width: 26px; height: 26px; padding: 0; display: inline-grid; place-items: center; background: none; border: 1px solid var(--line-strong);
   border-radius: 50%; color: var(--ink); font-size: var(--fs-callout); line-height: 1; }
