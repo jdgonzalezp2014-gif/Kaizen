@@ -3,7 +3,32 @@
  * (owner, 2026-10-14: too much explaining text on screen is visual noise). Only for explanations: what a
  * state, a limit or a warning says stays on screen.
  */
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+
+/**
+ * Owner, 2026-11-29: a pop-up near a panel's right edge was cut off (the CRM's stay panel scrolls, so it clips
+ * whatever leaves it). Once open, the pop-up slides left until it fits inside the screen and every scrolling or
+ * clipping box around it.
+ */
+function useFit(open: boolean) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!open || !el) return;
+    el.style.transform = '';
+    let lo = 8, hi = window.innerWidth - 8;
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const ox = getComputedStyle(p).overflowX;
+      if (ox === 'visible') continue;
+      const b = p.getBoundingClientRect();
+      lo = Math.max(lo, b.left + 4); hi = Math.min(hi, b.right - 4);
+    }
+    const r = el.getBoundingClientRect();
+    const shift = r.right > hi ? Math.min(r.right - hi, Math.max(0, r.left - lo)) : 0;
+    if (shift > 0) el.style.transform = `translateX(${-Math.round(shift)}px)`;
+  }, [open]);
+  return ref;
+}
 
 /**
  * Open on hover, close a moment after the pointer leaves — the pointer crossing to the pop-up (diagonally, or
@@ -23,12 +48,13 @@ function useHoverOpen() {
 export function Hint({ children, label = 'How this works', mark = '?' }: { children: ReactNode; label?: string; mark?: string }) {
   const { open, setOpen, hover } = useHoverOpen();
   const id = useId();
+  const pop = useFit(open);
   return (
     <span className="hint" {...hover}>
       <button type="button" className="hint-q" aria-label={label} aria-expanded={open} aria-describedby={open ? id : undefined}
               onClick={e => { e.stopPropagation(); setOpen(v => !v); }} onBlur={() => setOpen(false)}
               onFocus={() => setOpen(true)} onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}>{mark}</button>
-      {open && <span role="tooltip" id={id} className="hint-pop">{children}</span>}
+      {open && <span ref={pop} role="tooltip" id={id} className="hint-pop">{children}</span>}
     </span>
   );
 }
@@ -40,13 +66,14 @@ export function Hint({ children, label = 'How this works', mark = '?' }: { child
 export function Peek({ label, children, ariaLabel, className = '' }: { label: ReactNode; children: ReactNode; ariaLabel?: string; className?: string }) {
   const { open, setOpen, hover } = useHoverOpen();
   const id = useId();
+  const pop = useFit(open);
   return (
     <span className={`hint peek ${className}`} {...hover}>
       <button type="button" className="peek-label" aria-label={ariaLabel} aria-expanded={open} aria-describedby={open ? id : undefined}
               onClick={e => { e.stopPropagation(); setOpen(v => !v); }} onBlur={() => setOpen(false)}
               onFocus={() => setOpen(true)} onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}>{label}</button>
       {/* A tap on a button inside (On hand → Use these) must not blur the label first and close it before the click. */}
-      {open && <span role="tooltip" id={id} className="hint-pop" onMouseDown={e => e.preventDefault()}>{children}</span>}
+      {open && <span ref={pop} role="tooltip" id={id} className="hint-pop" onMouseDown={e => e.preventDefault()}>{children}</span>}
     </span>
   );
 }

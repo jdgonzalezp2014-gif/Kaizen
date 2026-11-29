@@ -87,6 +87,8 @@ Hostaway client, sync, crypto, migrations.
   ● ▲ ■ ○; colour means one thing (red failure, amber attention, green confirmed, blue
   action); no modals over the thing being compared; Home folds, three items per card;
   phones: nothing scrolls sideways (§20, §27, §28, §80, §81, §91).
+  2026-11-29: the phone header (brand, day, "Sound off", bell, moon) made every page 469px on a 390px phone — header gap 8px,
+  "Sound off" is its icon alone there. Check with `scripts/screenshot.mjs <Tab> out.png 390` ("page width" must equal the viewport).
 
 ## Navigation by modules (owner, 2026-11-16)
 
@@ -132,7 +134,8 @@ Hostaway client, sync, crypto, migrations.
   the answer 10 min for everyone (`forward:<asOf>:<days>`); *.pages.dev has no usable Cache API. The card says when it
   was read. Units asks without `cache` — live.
 - **Explanations behind a "?" (owner, 2026-10-14: too much text on screen):** `src/components/Hint.tsx` — a ? beside a title;
-  the text shows on hover, keyboard focus or a tap (role=tooltip, Escape closes). Only explanations move there; states, limits,
+  the text shows on hover, keyboard focus or a tap (role=tooltip, Escape closes). Since 2026-11-29 an open pop-up (Hint, Peek, IconFlag)
+  slides left to fit inside the screen and any scrolling/clipping box around it (`useFit`) — it was cut off at the CRM stay panel's edge. Only explanations move there; states, limits,
   warnings and empty states stay on screen. Done (2026-10-14): Settings → Slack, Operations (16), Settings (17), Inventory (9), Crew's
   admin parts (2), Revenue, Cleanings (2), Costs. Kept on screen on purpose: Todos' notes and Units' data caveats (states),
   the cleaner-facing crew page, empty states.

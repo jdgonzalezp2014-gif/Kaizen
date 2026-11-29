@@ -508,12 +508,15 @@ function PendingMini({ rows, rcLink, canAct, onChanged }: { rows: Pending[]; rcL
 }
 const PAY_STATE = { paid: 'Paid', held: 'Held on the card', refunded: 'Refunded', released: 'Released' } as const;
 
-function Fold({ title, count, done, hint, onAdd, addLabel, urgent = false, children }: { title: string; count: number; done?: number; hint: ReactNode; onAdd?: () => void; addLabel?: string; urgent?: boolean; children: ReactNode }) {
+function Fold({ title, count, done, hint, onAdd, addLabel, urgent = false, forceOpen = false, children }: { title: string; count: number; done?: number; hint: ReactNode; onAdd?: () => void; addLabel?: string; urgent?: boolean; forceOpen?: boolean; children: ReactNode }) {
   const hot = urgent && count > 0;
+  // The + that opens a form inside (Bad experience) opens the fold too — the form must not land hidden.
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => { if (forceOpen && ref.current) ref.current.open = true; }, [forceOpen]);
   // Owner, 2026-11-29: two counts where there is a done side — completed (plain, with a check) and pending (red "!", only while any).
   const split = done !== undefined;
   return (
-    <details className={hot ? 'ix-card ix-fold hot' : 'ix-card ix-fold'}>
+    <details ref={ref} className={hot ? 'ix-card ix-fold hot' : 'ix-card ix-fold'}>
       <summary><h4>{title} {split && (done > 0 || !hot) && <span className="ix-count" title={`${done} completed`}>{done > 0 && <Icon n="check" />}{done}</span>}
         {hot
           ? <span className="ix-count hot" title={`${count} pending — still to do`}><Icon n="alert" />{count}</span>
@@ -553,6 +556,8 @@ function StayPanel({ row, stage, thread, canTodos, canClaims, canSend, canPaymen
   const [ciMsg, setCiMsg] = useState('');
   const ci = thread?.checkin ?? null;
   const issue = thread?.issue ?? null;
+  const issues = thread?.issues ?? (issue ? [{ ...issue, clearedAt: null, clearedBy: null }] : []);
+  const [isOpen, setIsOpen] = useState<number | null>(null);
   const [isWhy, setIsWhy] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [isMsg, setIsMsg] = useState('');
@@ -704,26 +709,32 @@ function StayPanel({ row, stage, thread, canTodos, canClaims, canSend, canPaymen
         {ciMsg && <p className="ix-state warn">{ciMsg}</p>}
       </div>}
 
-      {row.reservationId && <div className="ix-card ix-ci-row">
-        <span className="ix-ci-label">Bad experience <Hint>Kept on record when a guest reports a bad experience (dirty, broken, noise, a complaint) — the AI records it
-          when it reads the message, or a person here. While it is on record, automations with the condition <b>No bad experience</b> (the review ask)
-          are not sent to this stay. The guest is told nothing about it. Clear it if it was not one.</Hint>
-          {/* Owner, 2026-11-27: the "!" sits beside the title, what happened on hover — the card stays one line. */}
-          {issue && <IconFlag tone="bad" icon={<Icon n="alert" />} label={issue.why}
-            detail={`${fmt(issue.at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} — ${issue.source === 'team' ? `by ${(issue.by ?? 'the team').split('@')[0]}` : 'noticed by the AI'}`}>
-            {canSend && <><br /><button type="button" className="link tiny" disabled={isBusy} onClick={() => void markIssue(false)}>Clear</button></>}</IconFlag>}</span>
-        {issue
-          ? null
-          : isWhy === null
-            ? <span className="ix-ci"><IconFlag tone="ok" icon={<Icon n="check" />} label="None on record" />
-                {canSend && thread && <button type="button" className="ix-ghost" onClick={() => setIsWhy('')}>Record</button>}</span>
-            : <span className="ix-ci">
-                <input autoFocus value={isWhy} maxLength={300} placeholder="What happened, in one line" aria-label="What happened"
-                  onChange={e => setIsWhy(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && isWhy.trim()) void markIssue(true); if (e.key === 'Escape') setIsWhy(null); }} />
-                <button type="button" className="ix-ghost" disabled={isBusy || !isWhy.trim()} onClick={() => void markIssue(true)}>{isBusy ? 'Saving…' : 'Save'}</button>
-                <button type="button" className="link tiny" onClick={() => setIsWhy(null)}>Cancel</button></span>}
+      {/* Owner, 2026-11-29: a small list that opens — one line per record (the open one first, cleared ones under it);
+          a tap opens the line: what happened in full, when, who, and Clear. The hover cut off at the panel's edge. */}
+      {row.reservationId && <Fold title="Bad experience" urgent count={issue ? 1 : 0} forceOpen={isWhy !== null}
+        onAdd={canSend && thread && !issue ? () => setIsWhy('') : undefined} addLabel="Record a bad experience"
+        hint={<>Kept on record when a guest reports a bad experience (dirty, broken, noise, a complaint) — the AI records it when it reads the
+          message, or a person with the +. While one is open, automations with the condition <b>No bad experience</b> (the review ask) are not
+          sent to this stay. The guest is told nothing about it. Clear it if it was not one, or once it is resolved; cleared ones stay listed.</>}>
+        {isWhy !== null && <span className="ix-ci ix-issue-new">
+          <input autoFocus value={isWhy} maxLength={300} placeholder="What happened, in one line" aria-label="What happened"
+            onChange={e => setIsWhy(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && isWhy.trim()) void markIssue(true); if (e.key === 'Escape') setIsWhy(null); }} />
+          <button type="button" className="ix-ghost" disabled={isBusy || !isWhy.trim()} onClick={() => void markIssue(true)}>{isBusy ? 'Saving…' : 'Save'}</button>
+          <button type="button" className="link tiny" onClick={() => setIsWhy(null)}>Cancel</button></span>}
+        {issues.length
+          ? <ul className="ix-tasks ix-issues">{issues.map((x, i) => <li key={x.at} className={isOpen === i ? 'open' : ''}>
+              <button type="button" className={x.clearedAt ? 'done' : 'bad'} aria-expanded={isOpen === i} onClick={() => setIsOpen(o => o === i ? null : i)}>
+                <Icon n={x.clearedAt ? 'check' : 'alert'} /><span>{x.why}</span><time>{fmt(x.at, { month: 'short', day: 'numeric' })}</time></button>
+              {isOpen === i && <div className="ix-issue-more">
+                <p>{x.why}</p>
+                <small>{fmt(x.at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} — {x.source === 'team' ? `by ${(x.by ?? 'the team').split('@')[0]}` : 'noticed by the AI'}
+                  {x.clearedAt && <><br />Cleared {fmt(x.clearedAt, { month: 'short', day: 'numeric' })}{x.clearedBy ? ` by ${x.clearedBy.split('@')[0]}` : ''}</>}</small>
+                {!x.clearedAt && canSend && <button type="button" className="ix-ghost" disabled={isBusy} onClick={() => void markIssue(false)}>{isBusy ? 'Saving…' : 'Clear'}</button>}
+              </div>}
+            </li>)}</ul>
+          : isWhy === null && <p className="ix-none">None on record.</p>}
         {isMsg && <p className="ix-state warn">{isMsg}</p>}
-      </div>}
+      </Fold>}
 
       {adding && chargeFor && <Modal title={`${category || cats[0]} — charge the guest`} onClose={() => { setAdding(false); setChargeFor(null); }}>
         <UpsellCharge claimId={chargeFor} hasStay onChanged={onChanged} />

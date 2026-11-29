@@ -123,10 +123,14 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
           .catch(() => []) as Promise<{ completed_at: string | Date; source: string; marked_by: string | null }[]> : [],
         // The reply the AI drafted when the guest wrote (2026-11-23, guest-events.ts draftEvent) — waiting to be used or dismissed.
         draftOf(sql, conversation),
-        reservation ? (sql`SELECT why, source, created_by, created_at FROM guest_issues WHERE account_id = 1 AND reservation_id = ${reservation} AND cleared_at IS NULL`
-          .catch(() => []) as Promise<{ why: string; source: string; created_by: string | null; created_at: string | Date }[]>) : [],
+        // Owner, 2026-11-29: the stay card lists every record, the open one first and the cleared ones under it.
+        reservation ? (sql`SELECT why, source, created_by, created_at, cleared_at, cleared_by FROM guest_issues WHERE account_id = 1 AND reservation_id = ${reservation}
+                           ORDER BY cleared_at IS NULL DESC, created_at DESC LIMIT 20`
+          .catch(() => []) as Promise<{ why: string; source: string; created_by: string | null; created_at: string | Date; cleared_at: string | Date | null; cleared_by: string | null }[]>) : [],
       ]);
-      const issue = issueRows[0] ? { why: issueRows[0].why, source: issueRows[0].source, by: issueRows[0].created_by, at: new Date(issueRows[0].created_at).toISOString() } : null;
+      const issues = issueRows.map(r => ({ why: r.why, source: r.source, by: r.created_by, at: new Date(r.created_at).toISOString(),
+        clearedAt: r.cleared_at ? new Date(r.cleared_at).toISOString() : null, clearedBy: r.cleared_by }));
+      const issue = issues.find(i => !i.clearedAt) ?? null;
       // The plan counts every automatic row of the stay, whatever channel it went by (an SMS automation shows here too).
       const auto = reservation ? await (sql`SELECT template_id::text AS "templateId", status FROM guest_messages
                                              WHERE account_id = 1 AND reservation_id = ${reservation} AND source = 'auto'` as
@@ -138,7 +142,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
       }
       const mine = await confirmedPhone(sql, reservation);
       return json({
-        ok: true, messages: mergeThread(theirs, ours.map(outMsg)).map(m => m.by ? { ...m, by: senderName(m.by, names.byEmail) } : m), tasks, cases, portalLink: link, phone: maskPhone(mine ?? row?.phone), phoneConfirmed: !!mine, checkin: ci, draft, issue,
+        ok: true, messages: mergeThread(theirs, ours.map(outMsg)).map(m => m.by ? { ...m, by: senderName(m.by, names.byEmail) } : m), tasks, cases, portalLink: link, phone: maskPhone(mine ?? row?.phone), phoneConfirmed: !!mine, checkin: ci, draft, issue, issues,
         plan: row ? planFor({ ...row, checkinDoneAt: ci?.at ?? null, issue: !!issue }, templates, auto, new Date(), GUEST_TZ) : [],
       });
     }

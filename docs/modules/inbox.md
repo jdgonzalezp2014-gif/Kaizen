@@ -171,6 +171,8 @@ or answer; for now a draft that can be sent or not; later it takes care of it."
   host is bringing — checked on 3 real-like texts) → `recordIssue` (one open row per stay, `source` ai | team). Condition subject `issue`
   ("Bad experience": None / Recorded) — `issue_pending` is a stopper; the **Thank you & review** recipe carries it. Clock facts `issuesOf`.
   CRM: stay panel line "Bad experience" (Record with one line / Clear), a red mark on the list row, filter "Bad experience" (loaded page only).
+  2026-11-29 (owner): the stay panel's "Bad experience" is a fold like Work — a short list (open one first with a red "!", cleared ones
+  with a check, from `thread.issues`), a tap opens the line in full (when, who, cleared by) with Clear; + records one (only while none is open).
   The guest is told nothing. AI prompt: 40 messages (last 10 whole, older 400 chars), MESSAGES ALREADY SCHEDULED (Kaizen outbox rows +
   `planFor` automations still to come; Hostaway's own automations are not readable — its public API has no endpoint), BAD EXPERIENCE ON
   RECORD (never ask for a review), complaint → apologise + handoff, a scheduled message that would be wrong → said in `reason`.
