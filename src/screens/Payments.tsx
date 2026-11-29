@@ -3,7 +3,7 @@
  * deposits released or kept, the team's charges and their cancellations, how many online check-ins were completed with
  * which protection, and which listings have Hostaway's refundable deposit on. Server: functions/_lib/payments-desk.ts.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { getPayments, paymentAction } from '../api.ts';
 import { money2 } from '../lib/format.ts';
 import { chargesOf, share, tally, type ProtectionPick } from '../lib/payments-desk.ts';
@@ -11,14 +11,24 @@ import type { GuestPayment } from '../lib/guest-payments.ts';
 import { Hint } from '../components/Hint.tsx';
 import { Modal } from '../components/Modal.tsx';
 import { setParams } from '../components/useUrlState.ts';
+import { StayPop, type StayPerms } from './Inbox.tsx';
 
-/** Owner, 2026-11-27: the guest's name opens their stay in the Inbox (the chat), as Slack's ?r= links do; ctrl-click → a new tab. */
+/** Opens a reservation in a pop-up (owner, 2026-11-29: "so as not to keep changing page"); null = go to the Inbox as before. */
+const StayOpen = createContext<((reservationId: string) => void) | null>(null);
+
+/**
+ * Owner, 2026-11-27: the guest's name opens their stay's conversation; 2026-11-29: in a pop-up over this page (chat + stay card),
+ * where the Inbox may be opened. Ctrl-click → the Inbox in a new tab, as Slack's ?r= links do.
+ */
 function GuestLink({ name, reservationId }: { name: string | null; reservationId: string | null | undefined }) {
+  const pop = useContext(StayOpen);
   if (!reservationId) return <>{name ?? '—'}</>;
   const href = `?tab=inbox&r=${encodeURIComponent(reservationId)}`;
   return <a href={href} title="Open the stay's conversation" onClick={e => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-    e.preventDefault(); setParams({ tab: 'inbox', r: reservationId }, { whole: true }); dispatchEvent(new PopStateEvent('popstate'));
+    e.preventDefault();
+    if (pop) pop(reservationId);
+    else { setParams({ tab: 'inbox', r: reservationId }, { whole: true }); dispatchEvent(new PopStateEvent('popstate')); }
   }}>{name ?? 'guest'}</a>;
 }
 
@@ -40,7 +50,8 @@ const who = (email: string | null) => email ? email.split('@')[0] : '—';
 
 export type Ask = { kind: 'refund' | 'release' | 'keep'; p: DeskPayment } | { kind: 'cancel-charge'; c: Charge };
 
-export function Payments({ canAct }: { canAct: boolean }) {
+export function Payments({ canAct, stay }: { canAct: boolean; /** May open the Inbox: the guest's name opens the stay in a pop-up. */ stay?: StayPerms }) {
+  const [popId, setPopId] = useState<string | null>(null);
   const [days, setDays] = useState(30);
   const [data, setData] = useState<Overview | null>(null);
   const [err, setErr] = useState('');
@@ -71,6 +82,7 @@ export function Payments({ canAct }: { canAct: boolean }) {
   }, [data, tests]);
 
   return (
+    <StayOpen.Provider value={stay ? setPopId : null}>
     <section>
       <div className="row-controls">
         <h1>Payments <Hint>What guests paid in the portal (card, through Stripe) and what was done with it. Refund gives money back
@@ -191,12 +203,14 @@ export function Payments({ canAct }: { canAct: boolean }) {
         </div>
       </>}
       {ask && <ActionDialog ask={ask} onClose={() => setAsk(null)} onDone={() => { setAsk(null); setN(x => x + 1); }} />}
+      {popId && stay && <StayPop reservationId={popId} perms={stay} onClose={() => { setPopId(null); setN(x => x + 1); }} />}
     </section>
+    </StayOpen.Provider>
   );
 }
 
 /** The pending list — Guest Services → Payments and the CRM's reservation card share it. */
-function PendingTable({ rows, canAct, onDone }: { rows: Pending[]; canAct: boolean; onDone: () => void }) {
+export function PendingTable({ rows, canAct, onDone }: { rows: Pending[]; canAct: boolean; onDone: () => void }) {
   const [remind, setRemind] = useState<Pending | null>(null);
   const [check, setCheck] = useState<Pending | null>(null);
   const [drop, setDrop] = useState<Pending | null>(null);

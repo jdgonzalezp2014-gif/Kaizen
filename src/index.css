@@ -4139,3 +4139,14 @@ button.ix-auto-card.recipe .ix-auto-when { color: var(--muted); display: block; 
 .ix-pay > span:nth-child(2) .iflag { margin-left: 2px; }
 .ix-pay-more { display: inline-block; margin-top: 4px; font-size: var(--fs-caption); }
 @media (max-width: 520px) { .ix-pay { grid-template-columns: 20px 1fr; } .ix-pay > span:nth-child(3) { grid-column: 2; justify-content: flex-start; } }
+
+/* A reservation in a pop-up (owner, 2026-11-29: Payments opens the stay without leaving the page) — the Inbox's conversation. */
+.modal:has(.ix-pop) { width: min(1180px, 100%); height: 88vh; max-height: 88vh; }
+.modal-body:has(.ix-pop) { flex: 1; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.ix.ix-pop { flex: 1; height: auto; min-height: 0; margin: 0; grid-template-columns: minmax(0, 1fr) 320px; border: 0; border-radius: 0; box-shadow: none; }
+@media (max-width: 1179px) { .ix.ix-pop { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) {
+  .modal:has(.ix-pop) { height: 92dvh; max-height: 92dvh; }
+  .ix.ix-pop { display: flex; flex-direction: column; overflow: hidden; }
+  .ix-pop .ix-thread { position: static; inset: auto; z-index: auto; flex: 1; min-height: 0; }
+}

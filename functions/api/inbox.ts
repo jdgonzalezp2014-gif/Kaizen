@@ -144,9 +144,12 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     }
 
     const offset = Math.max(0, Math.min(2000, Number(q.get('offset')) || 0));
+    // One reservation's conversation in the list's own shape (owner, 2026-11-29: Payments opens the stay in a pop-up).
+    const stayOnly = q.get('stay');
+    if (stayOnly !== null && !ID.test(stayOnly)) return bad('Which stay?');
     const canClaims = can((await accessOf(sql, who)).permissions, 'claims');
     const [convs, units, tasks, waiting, templates, live, ai, acct, events, drafts, issues, cases] = await Promise.all([
-      fetchConversations(creds, 50, offset),
+      stayOnly ? fetchConversationOf(creds, stayOnly).then(c => c ? [c] : []) : fetchConversations(creds, 50, offset),
       sql`SELECT id::text AS id, name FROM units WHERE account_id = 1` as Promise<{ id: string; name: string }[]>,
       sql`SELECT reservation_id AS id, count(*)::int AS n FROM todos
            WHERE account_id = 1 AND deleted_at IS NULL AND done_at IS NULL AND reservation_id IS NOT NULL GROUP BY 1` as Promise<{ id: string; n: number }[]>,
@@ -188,7 +191,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
       tasks: nTasks.get(c.reservationId) ?? 0, scheduled: nWait.get(c.reservationId) ?? 0, noReply: quiet(c), drafted: drafted.has(c.conversationId), issue: issueOf.get(c.reservationId) ?? null,
       pending: pendingOf(nTasks.get(c.reservationId) ?? 0, casesOf.get(c.reservationId) ?? []),
     }));
-    return json({ ok: true, rows, today, more: convs.length === 50, live, aiMode: ai.mode, quo: acct[0]?.quo === true, templates });
+    return json({ ok: true, rows, today, more: !stayOnly && convs.length === 50, live, aiMode: ai.mode, quo: acct[0]?.quo === true, templates });
   } catch (e) {
     return bad(`Hostaway: ${e instanceof Error ? e.message : String(e)}`, 502);
   }

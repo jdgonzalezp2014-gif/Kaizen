@@ -7,7 +7,7 @@
  * paragraphs — the how-to sits behind each "?" (CLAUDE.md); what a state or a limit says stays on screen.
  */
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { saveTurnover, getStayPayments, getInbox, getInboxSms, getInboxThread, inboxAction, inboxExtend, inboxSuggest, saveClaim, todoAction, type ExtendFit, type StayCase,
+import { saveTurnover, getStayPayments, getInbox, getInboxSms, getInboxStay, getInboxThread, inboxAction, inboxExtend, inboxSuggest, saveClaim, todoAction, type ExtendFit, type StayCase,
   type InboxList, type InboxSms, type InboxThread } from '../api.ts';
 import { FILTERS, MAX_BODY, STAGE_LABEL, bookingLinks, channelLabel, fill, matchesFilter, searchHit, stageOf, tabOf, threadTabs, varsFor, waits,
   type Channel, type InboxFilter, type InboxRow, type Planned, type Suggestion, type ThreadMsg, type ThreadTab, type Via } from '../lib/inbox.ts';
@@ -21,7 +21,7 @@ import { ClaimPop, TodoList } from '../components/Todos.tsx';
 import type { DateStr } from '../lib/dates.ts';
 import { Icon } from '../components/Icon.tsx';
 import { money2 } from '../lib/format.ts';
-import { ActionDialog, type Ask as PayAsk, type DeskPayment, type Pending } from './Payments.tsx';
+import { ActionDialog, PendingTable, type Ask as PayAsk, type DeskPayment, type Pending } from './Payments.tsx';
 import { BrandMark } from '../components/BrandMark.tsx';
 import { GUEST_EVENT } from '../components/GuestPing.tsx';
 import { Automations } from './Automations.tsx';
@@ -158,6 +158,30 @@ export function Inbox({ canSend, canSetup, canTodos, canClaims = false, canPayme
 
     </div>
   );
+}
+
+export type StayPerms = { canSend: boolean; canTodos: boolean; canClaims: boolean; canPayments: boolean; canRefund: boolean };
+
+/**
+ * A reservation's conversation and stay card in a pop-up (owner, 2026-11-29: from Payments, "so as not to keep changing page") —
+ * the Inbox's own Conversation, read through /api/inbox?stay=.
+ */
+export function StayPop({ reservationId, perms, onClose }: { reservationId: string; perms: StayPerms; onClose: () => void }) {
+  const [list, setList] = useState<InboxList | null>(null);
+  const [err, setErr] = useState('');
+  const load = () => getInboxStay(reservationId)
+    .then(r => { if (r.ok) { setList(r); setErr(''); } else setErr(r.message ?? 'Could not read the reservation.'); })
+    .catch(e => setErr(String(e)));
+  useEffect(() => { void load(); }, [reservationId]);
+  const row = list?.rows[0] ?? null;
+  return <Modal title="Reservation" onClose={onClose} wide>
+    {err && <p className="banner error">{err}</p>}
+    {!list && !err && <p className="note loading-dot">Reading</p>}
+    {list && !row && <p className="note">Hostaway has no conversation for this reservation.</p>}
+    {list && row && <div className="ix ix-pop has-open">
+      <Conversation row={row} list={list} {...perms} onBack={onClose} onChanged={() => void load()} />
+    </div>}
+  </Modal>;
 }
 
 type Pane = ThreadTab | 'stay';
@@ -429,7 +453,7 @@ function StayPayments({ reservationId, canRefund, airbnbLink }: { reservationId:
         on a paid line. A hold lasts about 7 days. <b>Pending</b> is what the guest still owes; <b>Remind…</b> sends them a message with their
         check-in link. All stays: Guest Services → Payments.</>}>
       {err && <p className="ix-state warn">{err}</p>}
-      {pending.length > 0 && <PendingMini rows={pending} rcLink={airbnbLink} />}
+      {pending.length > 0 && <PendingMini rows={pending} rcLink={airbnbLink} canAct={canRefund} onChanged={() => setN(x => x + 1)} />}
       {list === null ? (!err && <p className="note loading-dot">Reading</p>) : !list.length ? (!pending.length && <p className="note">Nothing paid in the portal.</p>) : (
         <ul className="ix-pays">
           {list.map(p => <li key={p.id}>
@@ -457,14 +481,19 @@ function StayPayments({ reservationId, canRefund, airbnbLink }: { reservationId:
 }
 /**
  * What the guest still owes, one short line each (owner, 2026-11-27: the table did not fit the panel) — the date behind a
- * calendar, what + amount + how; Remind / Check live in Guest Services → Payments, one tap away.
+ * calendar, what + amount + how. Remind / Check / Cancel: Payments' own table in a pop-up (owner, 2026-11-29: without
+ * leaving the chat); ctrl-click still opens Guest Services → Payments.
  */
-function PendingMini({ rows, rcLink }: { rows: Pending[]; rcLink?: string | null }) {
+function PendingMini({ rows, rcLink, canAct, onChanged }: { rows: Pending[]; rcLink?: string | null; canAct: boolean; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
   const toDesk = (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-    e.preventDefault(); setParams({ tab: 'payments' }, { whole: true }); dispatchEvent(new PopStateEvent('popstate'));
+    e.preventDefault(); setOpen(true);
   };
   return <>
+    {open && <Modal title="Pending payments" onClose={() => setOpen(false)} wide>
+      <PendingTable rows={rows} canAct={canAct} onDone={onChanged} />
+    </Modal>}
     <ul className="ix-pays">{rows.map(p => <li key={p.key}><div className="ix-pay">
       <IconFlag sm tone="attn" icon={<Icon n="calendar" />} label={`Pending since ${md(p.since.slice(0, 10))}`}
         detail={p.lastReminder ? `Reminded ${md(p.lastReminder.at.slice(0, 10))} by ${p.lastReminder.by.split('@')[0]}` : 'Not reminded yet'} />
@@ -474,7 +503,7 @@ function PendingMini({ rows, rcLink }: { rows: Pending[]; rcLink?: string | null
           : <IconFlag sm icon={<Icon n="card" />} label="Card, in the guest portal" />}
         {p.said && <IconFlag sm tone="bad" icon={<Icon n="alert" />} label="The guest says it is paid" detail="Check Airbnb, then confirm it in Payments." />}</span>
     </div></li>)}</ul>
-    <a className="ix-pay-more" href="?tab=payments" onClick={toDesk}>Remind or check in Payments ↗</a>
+    <a className="ix-pay-more" href="?tab=payments" onClick={toDesk}>Remind, check or cancel…</a>
   </>;
 }
 const PAY_STATE = { paid: 'Paid', held: 'Held on the card', refunded: 'Refunded', released: 'Released' } as const;

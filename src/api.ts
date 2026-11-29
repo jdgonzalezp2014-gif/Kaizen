@@ -1150,6 +1150,8 @@ export interface InboxSms { ok: true; connected: boolean; phone: string | null; 
 export const getInbox = (offset = 0) => call<InboxList | Fail>(`/api/inbox${offset ? `?offset=${offset}` : ''}`);
 export const getInboxThread = (conversationId: string, reservationId: string) =>
   call<InboxThread | Fail>(`/api/inbox?conversation=${encodeURIComponent(conversationId)}&reservation=${encodeURIComponent(reservationId)}`);
+/** One reservation's conversation, shaped like the list (the stay pop-up). */
+export const getInboxStay = (reservationId: string) => call<InboxList | Fail>(`/api/inbox?stay=${encodeURIComponent(reservationId)}`);
 export const getInboxSms = (reservationId: string) => call<InboxSms | Fail>(`/api/inbox?sms=${encodeURIComponent(reservationId)}`);
 export const inboxAction = (body: Record<string, unknown>) =>
   call<{ ok: true; status: MsgStatus; error?: string | null; id?: string } | Fail>('/api/inbox', { method: 'POST', body: JSON.stringify(body) });

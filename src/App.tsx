@@ -368,7 +368,11 @@ function TeamApp() {
                                     canClaims={can(permissions, 'todos') && can(permissions, 'claims')}
                                     canPayments={!!allowed?.includes('payments')} canRefund={can(permissions, 'payments.refund')}
                                     onSettings={allowed?.includes('settings') ? () => go('settings', { int: 'guestai' }) : undefined} />}
-      {tab === 'payments' && <Payments canAct={can(permissions, 'payments.refund')} />}
+      {tab === 'payments' && <Payments canAct={can(permissions, 'payments.refund')}
+                                    stay={allowed?.includes('inbox') ? { canSend: can(permissions, 'messages.send'),
+                                      canTodos: can(permissions, 'todos') && !!allowed?.includes('operations'),
+                                      canClaims: can(permissions, 'todos') && can(permissions, 'claims'), canPayments: true,
+                                      canRefund: can(permissions, 'payments.refund') } : undefined} />}
       {planned && <ModuleSoon mod={planned} />}
 
       {/* The procedures for the screen someone is on (§92), floating bottom right (§96);

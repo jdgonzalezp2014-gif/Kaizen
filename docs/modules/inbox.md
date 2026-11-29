@@ -216,6 +216,8 @@ or answer; for now a draft that can be sent or not; later it takes care of it."
   the red to-dos count on the right. The stay's **Upselling** fold is red with "!" while a charge is open, like Work and Claims.
   2026-11-29: Payments, Work, Claims and Upselling show two counts — completed (plain, with a check) and pending (red "!", only while any). Scheduled keeps one.
   2026-11-29: the stay card shows the channel's own code under Reservation (Airbnb HM…, from `channelCode`); a click copies it.
+  2026-11-29: pop-ups instead of changing page — Payments' guest name opens `StayPop` (the Conversation + stay card, `/api/inbox?stay=<res>`,
+  only for who may open the Inbox; ctrl-click still goes to the Inbox); the stay card's "Remind, check or cancel…" opens Payments' `PendingTable` in a Modal.
   The stay card shows Hostaway's check-in / check-out **hours** under the dates; an open (unpaid) Early / Late check-in or Late checkout
   case marks that hour amber "! · not paid" (Hostaway's hour moves only once the charge is paid — §178). Needs `claims` to see the mark.
   2026-11-27 (owner): each hour is a dropdown — picking one POSTs `/api/turnover` `set.checkinTime/checkoutTime` (same as the
