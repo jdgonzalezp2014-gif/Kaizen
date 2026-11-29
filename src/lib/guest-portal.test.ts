@@ -84,7 +84,11 @@ test('check-in guide from the Repository: maps the Units fields, never the team 
   const prices = pricesFrom({ pet_fee: 100 });
   assert.equal(priceOf({ prices }, pet), 100);
   assert.equal(priceOf({}, pet), pet.price);
-  assert.equal(quote(stay({ prices }), pet, { qty: 2 }), 200);
+  // A stay with dates: the house rules' tiers per pet by nights, times the pets picked (the Repository's pet_fee is not the rule).
+  assert.equal(priceOf(stay({ prices }), pet), 150); // 3 nights
+  assert.equal(quote(stay({ prices }), pet, { qty: 2 }), 300);
+  assert.equal(quote(stay({ prices, departure: '2026-11-16' }), pet, { qty: 1 }), 100); // 2 nights
+  assert.equal(quote(stay({ prices, departure: '2026-11-16' }), pet, { qty: 2 }), 200);
 });
 
 test('early / late: $20 per hour over the stay’s own times', () => {

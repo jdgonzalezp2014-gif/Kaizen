@@ -6,6 +6,7 @@
 
 import type { CheckinStep, HouseItem } from './checkin.ts';
 import { todayIn } from './dates.ts';
+import { petFee } from './upsell-charge.ts';
 
 export type Channel = 'direct' | 'airbnb' | 'vrbo' | 'booking' | 'partner' | 'other';
 
@@ -122,8 +123,15 @@ export function notOfferedFrom(vals: Record<string, unknown> | null | undefined)
 /** The extras this stay's unit offers (the catalog minus the Repository's "No"); covered parking only where the record prices it. */
 export const offered = (s: Pick<GuestStay, 'notOffered' | 'prices'>) => UPSELLS.filter(u => !s.notOffered?.includes(u.kind) && (u.kind !== 'parking' || s.prices?.parking != null));
 
-/** The price a card shows and quotes: the house's, else the catalog placeholder. */
-export const priceOf = (s: Pick<GuestStay, 'prices'>, u: Upsell) => s.prices?.[u.kind] ?? u.price;
+/**
+ * The price a card shows and quotes: the house's, else the catalog placeholder. A pet is priced per pet from the house
+ * rules' tiers by the stay's nights (owner, 2026-11-29: a 2-night stay showed the Repository's $185 — that is an Airbnb
+ * setting, not the rule); the quote multiplies it by the pets the guest picks.
+ */
+export const priceOf = (s: Pick<GuestStay, 'prices'> & Partial<Pick<GuestStay, 'arrival' | 'departure'>>, u: Upsell) => {
+  if (u.kind === 'pet' && s.arrival && s.departure) { const p = petFee(nights({ arrival: s.arrival, departure: s.departure }), 1); if (p != null) return p; }
+  return s.prices?.[u.kind] ?? u.price;
+};
 export const mapsUrl = (address: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
 
 const DAY = 86_400_000;

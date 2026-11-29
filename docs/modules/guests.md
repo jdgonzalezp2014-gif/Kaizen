@@ -114,6 +114,8 @@ $75 minimum; the arrival guide locked until paid *and* a release time; no fee on
   its own decision (Hostaway per-reservation code vs a guest column).
 - Fill (23 active records): address 21, Wi-Fi 23, check-in 21, guest access 21, rules 21, parking 16, manual 7, pet fee 13.
 - `pricesFrom(vals)`: only **pet = `pet_fee`** exists in Fees today; early/late/mid-clean/crib/basket stay placeholders.
+  **Pet (2026-11-29):** `priceOf` prices a pet from the house rules' tiers by the stay's nights (`petFee`, $100/150/250/300 per pet),
+  not `pet_fee` (an Airbnb setting, $100–185); the quote × the pets picked (1–2).
   Owner's next idea (not built): a prices section per extra (icon, price, per hour — e.g. early/late $20/h);
   extra nights need the calendar's availability.
 - `GET /api/guest-guide` (permission `repository`): no params → active units; `?unit=<id>` → guide + prices.
