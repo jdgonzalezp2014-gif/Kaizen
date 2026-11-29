@@ -49,6 +49,27 @@ export function decodeLines(s: string | null | undefined): PaidLine[] {
     .map(m => ({ item: m![2]!, label: itemLabel(m![2]!), amount: Number(m![3]), ...(m![1] ? { hold: true } : {}) }));
 }
 
+/**
+ * The hours a portal sale moves (owner, 2026-11-29: late check-outs paid by card were left for the team to set by hand).
+ * Early check-in / late check-out lines carry the guest's pick in their note ("From 1:00 PM", "Until 12:00 PM", plus the
+ * approval note on a same-day turnover); this keeps it in the Stripe metadata ("checkout:12", "?" = subject to approval)
+ * so the paid session can set it in Hostaway.
+ */
+export interface PaidHour { field: 'checkin' | 'checkout'; hour: number; approval: boolean }
+export function encodeHours(lines: { item?: string; note?: string }[]): string {
+  return lines.flatMap(l => {
+    const field = l.item === 'early-checkin' ? 'checkin' : l.item === 'late-checkout' ? 'checkout' : null;
+    const m = /^(?:From|Until) (1[0-2]|[1-9]):00 (AM|PM)/.exec(l.note ?? '');
+    if (!field || !m) return [];
+    const hour = (Number(m[1]) % 12) + (m[2] === 'PM' ? 12 : 0);
+    return [`${field}:${hour}${/approval/i.test(l.note!) ? '?' : ''}`];
+  }).join('|');
+}
+export function decodeHours(s: string | null | undefined): PaidHour[] {
+  return String(s ?? '').split('|').map(x => /^(checkin|checkout):(\d{1,2})(\?)?$/.exec(x.trim())).filter(Boolean)
+    .map(m => ({ field: m![1] as PaidHour['field'], hour: Number(m![2]), approval: !!m![3] })).filter(h => h.hour >= 0 && h.hour <= 23);
+}
+
 /** What was charged (not held), less what was refunded, line by line — refunds come off every line in proportion. */
 export function keptLines(p: Pick<GuestPayment, 'lines' | 'refunded' | 'status'>): PaidLine[] {
   if (p.status !== 'paid') return [];

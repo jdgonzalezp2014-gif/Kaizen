@@ -16,11 +16,14 @@
  * computes the bill on the server. A hold (security deposit) makes the whole payment manual-capture: the team
  * captures only what is owed after check-out (Stripe allows a partial capture) and the rest is released.
  */
-import { stripePublishableKey, type SqlFn } from './accounts.ts';
+import { getCredentials, stripePublishableKey, type SqlFn } from './accounts.ts';
 import { stripeCall, stripeKey } from './payouts.ts';
 import { decrypt } from './crypto.ts';
 import { toCents } from '../../src/lib/payouts.ts';
-import { decodeLines, encodeLines, itemLabel, type PaidLine } from '../../src/lib/guest-payments.ts';
+import { decodeHours, decodeLines, encodeHours, encodeLines, itemLabel, type PaidLine } from '../../src/lib/guest-payments.ts';
+import { fetchReservationDetail } from './hostaway.ts';
+import { pushStayTimes } from './stay-times.ts';
+import { hourLabel } from '../../src/lib/upsell-charge.ts';
 import { settleCharge, syncChargeRefund } from './charge-settle.ts';
 import type { Env } from './db.ts';
 import { dropRc, dropRcItems, loadStay, markStay, stayId } from './guest-stay.ts';
@@ -112,6 +115,8 @@ export async function guestCheckout(sql: SqlFn, encryptionKey: string, request: 
     'metadata[purpose]': real ? (b.purpose === 'checkin' ? 'checkin' : 'extra') : undefined,
     // What was sold, for the books (recordSession): item:amount per line, held lines marked ~.
     'metadata[lines]': encodeLines(lines.map(l => ({ item: short(l.item, 24) ?? (l.kind === 'hold' ? 'deposit' : 'other'), label: l.label, amount: Number(l.amount), hold: l.kind === 'hold' }))),
+    // The picked early / late hour, so the paid session sets it in Hostaway (setPaidHours).
+    'metadata[hours]': real ? encodeHours(lines) || undefined : undefined,
     'metadata[reservation]': short(b.stay?.id, 40),
     'metadata[unit]': short(b.stay?.unitId, 40),
     'metadata[unit_name]': short(b.stay?.unitName),
@@ -156,8 +161,11 @@ export async function guestCheckoutState(sql: SqlFn, encryptionKey: string, id: 
     const m = s.metadata ?? {};
     // The stay's own payment, confirmed by Stripe: only a session made for THIS reservation counts.
     if (real && s.status === 'complete' && m.reservation === real) {
-      if (m.purpose === 'checkin') await markStay(sql, real, m.unit ?? null, { paySession: s.id, paidTotal: s.amount_total / 100 });
-      else await extraTodo(sql, encryptionKey, s, real);
+      if (m.purpose === 'checkin') {
+        await markStay(sql, real, m.unit ?? null, { paySession: s.id, paidTotal: s.amount_total / 100 });
+        // An early / late picked during check-in: set on its own; a to-do only for what could not be.
+        if (decodeHours(m.hours).length) await extraTodo(sql, encryptionKey, s, real, true);
+      } else await extraTodo(sql, encryptionKey, s, real);
     }
     // A manual-capture (hold) session is complete but "unpaid" until the team captures — complete is what counts here.
     return Response.json({ ok: true, paid: s.status === 'complete', total: s.amount_total / 100 }, { headers: { 'Cache-Control': 'no-store' } });
@@ -310,18 +318,54 @@ export async function guestIdentityState(sql: SqlFn, encryptionKey: string, id: 
 }
 
 /**
- * An extra paid on the real stay link (Phase 2): the team's to-do, once per Stripe session — early check-in / late
- * check-out (cleaner + the hours in Hostaway), extra nights (extend the reservation; Kaizen does not write it yet),
- * a mid-stay clean, crib, basket, parking. The money is already in guest_payments.
+ * A paid early check-in / late check-out sets its hour on the Hostaway reservation (owner, 2026-11-29: "the update is
+ * not processed" — the team was setting them by hand). The board's own path (pushStayTimes), read back; never moves an
+ * hour the other way (a check-out already later, a check-in already earlier, stays). A same-day turnover sold "subject
+ * to approval" is left to the team. Returns what was set and what is left, in words.
  */
-async function extraTodo(sql: SqlFn, encryptionKey: string, s: Session, reservation: string) {
+async function setPaidHours(sql: SqlFn, encryptionKey: string, s: Session, reservation: string): Promise<{ set: string[]; left: string[] }> {
+  const out = { set: [] as string[], left: [] as string[] };
+  const hours = decodeHours(s.metadata?.hours);
+  if (!hours.length) return out;
+  const word = (f: string) => f === 'checkin' ? 'check-in' : 'check-out';
+  let creds: Awaited<ReturnType<typeof getCredentials>> | null = null;
+  try { creds = await getCredentials(sql, encryptionKey); } catch { /* reported per hour below */ }
+  for (const h of hours) {
+    const what = `${word(h.field)} ${hourLabel(h.hour)}`;
+    if (h.approval) { out.left.push(`${what} — same-day turnover, subject to approval: check with the cleaner, then set it on the board`); continue; }
+    if (!creds) { out.left.push(`${what} — Hostaway is not connected`); continue; }
+    try {
+      const r = await fetchReservationDetail(creds, reservation);
+      const raw = r?.[h.field === 'checkin' ? 'checkInTime' : 'checkOutTime'];
+      const now = raw == null || raw === '' ? NaN : Number(raw);
+      if (Number.isFinite(now) && (h.field === 'checkout' ? now >= h.hour : now <= h.hour)) { out.set.push(`${what} (Hostaway already had ${hourLabel(now)})`); continue; }
+      await pushStayTimes(sql, creds, encryptionKey, reservation, { [h.field]: hourLabel(h.hour) }, 'Guest portal', null);
+      const [p] = await sql`SELECT outcome, detail FROM stay_time_pushes WHERE account_id = 1 AND reservation_id = ${reservation} AND kind = ${h.field}
+                             ORDER BY id DESC LIMIT 1` as { outcome: string; detail: string | null }[];
+      if (p?.outcome === 'pushed') out.set.push(what); else out.left.push(`${what} — Hostaway did not take it: ${p?.detail ?? 'no answer'}`);
+    } catch (e) { out.left.push(`${what} — ${e instanceof Error ? e.message : String(e)}`); }
+  }
+  return out;
+}
+
+/**
+ * An extra paid on the real stay link (Phase 2): the team's to-do, once per Stripe session — early check-in / late
+ * check-out (the hour is set in Hostaway on its own, setPaidHours; the to-do says so, for the cleaner), extra nights
+ * (extend the reservation; Kaizen does not write it yet), a mid-stay clean, crib, basket, parking. The money is already
+ * in guest_payments. `onlyIfLeft` (check-in bill): a to-do only when an hour could not be set.
+ */
+async function extraTodo(sql: SqlFn, encryptionKey: string, s: Session, reservation: string, onlyIfLeft = false) {
   const [seen] = await sql`SELECT 1 FROM todos WHERE account_id = 1 AND reservation_id = ${reservation} AND description LIKE ${'%' + s.id + '%'} LIMIT 1` as unknown[];
   if (seen) return;
+  const hours = await setPaidHours(sql, encryptionKey, s, reservation);
+  if (onlyIfLeft && !hours.left.length) return;
   const m = s.metadata ?? {};
   const what = decodeLines(m.lines).map(l => `${l.label} $${l.amount}`).join(', ') || 'an extra';
+  const hourNote = [hours.set.length ? `Set in Hostaway by Kaizen: ${hours.set.join(', ')} — tell the cleaner.` : '',
+                    hours.left.length ? `NOT set — do it by hand: ${hours.left.join('; ')}.` : ''].filter(Boolean).join(' ');
   const [t] = await sql`INSERT INTO todos (account_id, title, description, unit_ids, created_by, kind, status, priority, due_on, reservation_id, reservation_label)
                         VALUES (1, ${`Guest paid in the portal: ${what}`.slice(0, 300)},
-                                ${`Paid by card in the guest portal (Stripe ${s.id}). Set it up: early check-in / late check-out → the cleaner and the hours in Hostaway; extra nights → extend the reservation in Hostaway; a clean, crib, basket or parking → prepare it.`},
+                                ${`Paid by card in the guest portal (Stripe ${s.id}).${hourNote ? ` ${hourNote}` : ''} Set it up: early check-in / late check-out → the cleaner${hours.set.length && !hours.left.length ? '' : ' and the hours in Hostaway'}; extra nights → extend the reservation in Hostaway; a clean, crib, basket or parking → prepare it.`},
                                 ${m.unit ? [m.unit] : []}, 'Guest portal', 'task', 'pending', 'urgent', ${todayIn('America/New_York')}::date, ${reservation},
                                 ${[m.guest, m.unit_name].filter(Boolean).join(' · ') || null})
                         RETURNING id::text AS id` as { id: string }[];

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeLines, encodeLines, keptLines, portalFeeCosts, portalIncome, salesByItem, type GuestPayment } from './guest-payments.ts';
+import { decodeHours, decodeLines, encodeHours, encodeLines, keptLines, portalFeeCosts, portalIncome, salesByItem, type GuestPayment } from './guest-payments.ts';
 
 const pay = (o: Partial<GuestPayment> = {}): GuestPayment => ({ id: 'cs_1', livemode: true, reservationId: null, unitId: '586502', unitName: 'Frisco', guest: null,
   lines: [{ item: 'waiver', label: 'Damage waiver', amount: 49 }, { item: 'early-checkin', label: 'Early check-in', amount: 40 }],
@@ -32,4 +32,13 @@ test("Stripe's fee is a one-off cost the day it was paid; shared when the unit i
 test('sales by item, biggest first', () => {
   assert.deepEqual(salesByItem([pay(), pay({ id: 'cs_2', lines: [{ item: 'waiver', label: 'Damage waiver', amount: 49 }] })]).map(x => [x.item, x.count, x.amount]),
     [['waiver', 2, 98], ['early-checkin', 1, 40]]);
+});
+
+test('encodeHours / decodeHours: the picked hour of a late check-out or early check-in, approval kept', () => {
+  const s = encodeHours([{ item: 'late-checkout', note: 'Until 12:00 PM' }, { item: 'early-checkin', note: 'From 1:00 PM · Subject to approval — refunded if we cannot' },
+    { item: 'parking' }, { item: 'late-checkout', note: 'Until 12:30 PM' }]);
+  assert.equal(s, 'checkout:12|checkin:13?');
+  assert.deepEqual(decodeHours(s), [{ field: 'checkout', hour: 12, approval: false }, { field: 'checkin', hour: 13, approval: true }]);
+  assert.deepEqual(decodeHours(undefined), []);
+  assert.deepEqual(decodeHours('checkout:99|x:1'), []);
 });

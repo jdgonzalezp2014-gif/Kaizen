@@ -374,6 +374,10 @@ $75 minimum; the arrival guide locked until paid *and* a release time; no fee on
   team marked in the Inbox counts as done. **Request a change** → one high to-do on the stay ("Guest asked for a change: …", again only if the text
   changes; a failed insert is retried on the next save). **An extra paid on the link** → an urgent to-do once per Stripe session (set it up: hours in
   Hostaway, extend the reservation, prepare the clean / crib / basket / parking).
+- **Paid early / late hour → Hostaway on its own (2026-11-29):** the picked hour rides in the Stripe metadata (`metadata[hours]`, `encodeHours`,
+  "checkout:12", "?" = same-day turnover subject to approval); on the paid session `setPaidHours` (guest-pay.ts) sets it through `pushStayTimes`
+  (logged in stay_time_pushes by "Guest portal"), never moving an hour back. The to-do says what was set ("tell the cleaner") or what was NOT;
+  approval sales stay by hand. Check-in bill extras: a to-do only when an hour could not be set. Sessions paid before this have no hours → to-do as before.
 - Tested 2026-11-23 on Neon branch `test-portal-door-1123` (br-little-firefly-b5spv6vu, Slack/Drive/Hostaway tasks off, sending off) with real stays:
   P2-1201 Vrbo (locked; page's `identity/paid: true` ignored; Stripe test session billed **$70** by the server against a fake $1 line; identity
   session started; change to-do made once; with Stripe's marks simulated → steps done → guest_checkins 'portal', still locked until Nov 29 noon);
