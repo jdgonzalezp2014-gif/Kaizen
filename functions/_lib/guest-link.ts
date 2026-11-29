@@ -49,3 +49,25 @@ export async function verifyCharge(encryptionKey: string, token: string): Promis
   const want = await signCharge(encryptionKey, m[1]!);
   return want.length === m[2]!.length && [...want].reduce((d, c, i) => d | (c.charCodeAt(0) ^ m[2]!.charCodeAt(i)), 0) === 0 ? m[1]! : null;
 }
+
+/**
+ * The short portal link for a text message (owner, 2026-11-29: SMS stay in one segment): /g/<id in base 36><8-char sig>.
+ * The sig is 6 bytes of its own HMAC ("short:<id>"), fixed length so no separator is needed; 48 bits is far past
+ * guessing one link by hand. /g/<code> (functions/g/[code].ts) checks it and redirects to the full /guest/<id>.<sig>.
+ */
+async function shortSig(encryptionKey: string, reservationId: string): Promise<string> {
+  const k = await crypto.subtle.importKey('raw', unb64u(encryptionKey.replace(/=+$/, '')), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return b64u(new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(`short:${reservationId}`))).slice(0, 6));
+}
+export async function shortGuest(encryptionKey: string, reservationId: string): Promise<string> {
+  return `${BigInt(reservationId).toString(36)}${await shortSig(encryptionKey, reservationId)}`;
+}
+/** The reservation id a short code stands for, or null when it was not made by us. */
+export async function fromShort(encryptionKey: string, code: string): Promise<string | null> {
+  const m = /^([0-9a-z]{1,13})([A-Za-z0-9_-]{8})$/.exec(code);
+  if (!m) return null;
+  const id = parseInt(m[1]!, 36).toString();
+  if (!/^\d{1,16}$/.test(id)) return null;
+  const want = await shortSig(encryptionKey, id);
+  return [...want].reduce((d, c, i) => d | (c.charCodeAt(0) ^ m[2]!.charCodeAt(i)), 0) === 0 ? id : null;
+}

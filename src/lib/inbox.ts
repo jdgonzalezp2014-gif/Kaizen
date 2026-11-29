@@ -122,6 +122,31 @@ export interface InboxRow extends Stay {
 const CHANNELS: Record<string, string> = { airbnbofficial: 'Airbnb', airbnb: 'Airbnb', homeaway: 'Vrbo', vrbo: 'Vrbo', bookingcom: 'Booking.com', expedia: 'Expedia',
   direct: 'Direct', partner: 'Partner', website: 'Website', bookingengine: 'Website' };
 export const channelLabel = (c: string) => CHANNELS[c.toLowerCase().replace(/[^a-z]/g, '')] ?? c;
+/**
+ * Vrbo does not show links in its messages (owner, 2026-11-29): a message with a link to a Vrbo guest still goes to the
+ * Vrbo chat — the link swapped for a note — and the link goes by SMS (Quo), short and in one segment (`vrboSplit`).
+ * Email, when picked, stays email with its links.
+ */
+const LINKS = /\bhttps?:\/\/[^\s]+|\bwww\.[^\s]+/gi;
+export const linkBySms = (channel: string, body: string) => channelLabel(channel) === 'Vrbo' && new RegExp(LINKS.source, 'i').test(body);
+export const SMS_ONE = 160;
+export const TEXTED = '(we just texted you the link)';
+/**
+ * The Vrbo chat's words and the SMS for one message with links. `short` turns a link into the one to text (the portal's
+ * /g/ code) and says whether it is the portal. The SMS drops the name, then the thanks, to stay in one segment.
+ */
+export function vrboSplit(body: string, firstName: string, short: (url: string) => { url: string; portal: boolean }): { chat: string; sms: string } | null {
+  const links = [...new Set([...body.matchAll(LINKS)].map(m => m[0].replace(/[.,;:!?)\]]+$/, '')))];
+  if (!links.length) return null;
+  const chat = links.reduce((t, l) => t.split(l).join(TEXTED), body);
+  const out = links.map(short);
+  const what = out.every(o => o.portal) ? 'Your check-in info and online check-in:' : 'The link from our Vrbo message:';
+  const urls = [...new Set(out.map(o => o.url))].join(' ');
+  const name = firstName.trim().split(/\s+/)[0] ?? '';
+  const tries = [name && name.length <= 15 ? `Hi ${name}, your Vrbo host here.` : '', 'Hi, your Vrbo host here.']
+    .filter(Boolean).flatMap(hi => [`${hi} ${what} ${urls} Thank you!`, `${hi} ${what} ${urls}`]);
+  return { chat, sms: tries.find(t => t.length <= SMS_ONE) ?? tries[tries.length - 1]! };
+}
 /** Does this guest wait for an answer? They wrote last — and not just to say thanks. */
 export const waits = (r: Pick<InboxRow, 'lastIncoming' | 'noReply'>) => r.lastIncoming && !r.noReply;
 export function matchesFilter(r: InboxRow, f: InboxFilter, today: DateStr): boolean {

@@ -19,14 +19,14 @@ import { confirmedPhone } from './guest-phone.ts';
 import { getCredentials, type SqlFn } from './accounts.ts';
 import { decrypt } from './crypto.ts';
 import type { Env } from './db.ts';
-import { signGuest } from './guest-link.ts';
+import { shortGuest, signGuest } from './guest-link.ts';
 import { fetchReservationDetail, fetchReservationsActiveSince, fetchReservationsTouching, type HostawayCredentials, type HostawayReservation } from './hostaway.ts';
 import { fetchConversationOf, fetchMessages, replyType, sendMessage } from './hostaway-messages.ts';
 import { sendSms } from './quo.ts';
 import { guestHouse } from '../api/guest-guide.ts';
 import { addDays, daysBetween, todayIn, type DateStr } from '../../src/lib/dates.ts';
 import { doorCodeFor } from '../../src/lib/guest-checkin.ts';
-import { GRACE_HOURS, HOUSE_VARS, condsOf, fill, hostawayIso, isConfirmed, paidOf, planFor, signedOf, portalLink, stayWindow, varsFor,
+import { GRACE_HOURS, HOUSE_VARS, condsOf, fill, hostawayIso, isConfirmed, linkBySms, paidOf, vrboSplit, planFor, signedOf, portalLink, stayWindow, varsFor,
   type Channel, type MsgStatus, type Stay, type Template, type ThreadMsg, type Trigger, type Via } from '../../src/lib/inbox.ts';
 
 /** Kaizen's listings are all in Texas; a per-account zone is product debt (docs/product.md). */
@@ -145,11 +145,13 @@ type Deliverable = Pick<OutRow, 'id' | 'reservation_id' | 'conversation_id' | 'c
 export async function deliver(sql: SqlFn, env: Env, row: Deliverable): Promise<{ status: MsgStatus; error: string | null }> {
   const live = await guestLive(sql);
   let status: MsgStatus = 'staged', error: string | null = null, conversationId = row.conversation_id;
+  let sentBody = row.body, vrbo: { sms: string } | null = null;
   try {
     if (!live) error = 'Guest messages are off in Settings — kept here, not sent.';
     else {
       const creds = await getCredentials(sql, env.ENCRYPTION_KEY);
       const conv = await fetchConversationOf(creds, row.reservation_id);
+      const phone = async () => await confirmedPhone(sql, row.reservation_id) ?? conv?.phone ?? null;
       // An automatic message was planned for a booking: if that booking is gone by now, it is not sent — and not retried.
       if (row.source === 'auto' && conv && !isConfirmed(conv.status)) { status = 'cancelled'; error = `The booking is ${conv.status} — not sent.`; }
       else if (row.channel === 'hostaway') {
@@ -159,17 +161,25 @@ export async function deliver(sql: SqlFn, env: Env, row: Deliverable): Promise<{
         else {
           // The person's choice of tab (email / chat) wins; otherwise the reply travels the way the thread already talks.
           const type = row.via ?? replyType(conv?.type ?? '', await fetchMessages(creds, conversationId, 20).catch(() => []));
-          const r = await sendMessage(creds, conversationId, row.body, type);
+          // Vrbo hides links (owner, 2026-11-29): the chat gets a note instead and the link goes by a short SMS — when
+          // there is a phone to text; without one the chat keeps the message as it was.
+          if (row.via !== 'email' && conv && linkBySms(conv.channel, row.body) && await phone()) {
+            const full = await portalFor(sql, env.ENCRYPTION_KEY, row.reservation_id);
+            const shortUrl = full ? full.replace(/\/guest\/[^/]+$/, `/g/${await shortGuest(env.ENCRYPTION_KEY, row.reservation_id)}`) : null;
+            const split = vrboSplit(row.body, conv.guest, u => u === full && shortUrl ? { url: shortUrl, portal: true } : { url: u, portal: false });
+            if (split) { sentBody = split.chat; vrbo = { sms: split.sms }; }
+          }
+          const r = await sendMessage(creds, conversationId, sentBody, type);
           status = r.ok ? 'sent' : 'failed';
           error = r.ok ? null : r.error;
         }
       } else {
         const [q] = await sql`SELECT quo_api_key_enc, quo_from FROM accounts WHERE id = 1` as { quo_api_key_enc: string | null; quo_from: string | null }[];
-        const phone = await confirmedPhone(sql, row.reservation_id) ?? conv?.phone ?? null;
-        if (!phone) { status = 'failed'; error = 'The guest has no phone number on this reservation.'; }
+        const to = await phone();
+        if (!to) { status = 'failed'; error = 'The guest has no phone number on this reservation.'; }
         else {
           const r = await sendSms({ apiKey: q?.quo_api_key_enc ? await decrypt(q.quo_api_key_enc, env.ENCRYPTION_KEY) : null,
-                                    from: q?.quo_from ?? null, recipients: [phone], live: true }, row.body);
+                                    from: q?.quo_from ?? null, recipients: [to], live: true }, row.body);
           status = r.outcome === 'sent' ? 'sent' : 'failed';
           error = r.outcome === 'sent' ? null : r.detail;
         }
@@ -183,6 +193,7 @@ export async function deliver(sql: SqlFn, env: Env, row: Deliverable): Promise<{
   const again = status === 'failed' && row.source !== 'manual' && row.attempts + 1 < MAX_TRIES;
   await sql`UPDATE guest_messages
                SET status = ${again ? 'scheduled' : status}, attempts = attempts + 1, error = ${error},
+                   body = CASE WHEN ${status === 'sent'} THEN ${sentBody} ELSE body END,
                    conversation_id = COALESCE(conversation_id, ${conversationId}),
                    sent_at = CASE WHEN ${status} = 'sent' THEN now() ELSE sent_at END,
                    send_at = CASE WHEN ${again} THEN now() + make_interval(mins => ${RETRY_MIN}) ELSE send_at END
@@ -190,6 +201,20 @@ export async function deliver(sql: SqlFn, env: Env, row: Deliverable): Promise<{
   // The guest has an answer now: whatever they wrote before is no longer waiting (the unanswered watch, guest-events.ts).
   if (status === 'sent' && conversationId) {
     await sql`UPDATE guest_events SET answered_at = now() WHERE account_id = 1 AND kind = 'message' AND conversation_id = ${conversationId} AND answered_at IS NULL`.catch(() => {});
+  }
+  // The link's own SMS, once the chat went (a retried chat would text twice otherwise) — a row of its own, so the
+  // thread's SMS tab shows it. Its failure is written on the chat's row too, where the team looks.
+  if (status === 'sent' && vrbo) {
+    const [sms] = await sql`INSERT INTO guest_messages (account_id, reservation_id, listing_id, conversation_id, channel, body, status, send_at, source, created_by)
+                            SELECT 1, reservation_id, listing_id, conversation_id, 'sms', ${vrbo.sms}, 'scheduled', now(), 'manual', created_by FROM guest_messages
+                             WHERE account_id = 1 AND id = ${row.id} RETURNING id::text AS id` as { id: string }[];
+    if (sms) {
+      const r = await deliver(sql, env, { id: sms.id, reservation_id: row.reservation_id, conversation_id: conversationId, channel: 'sms', body: vrbo.sms, attempts: 0, source: 'manual' });
+      if (r.status !== 'sent') {
+        error = `Sent in the Vrbo chat; the link's SMS failed: ${r.error ?? ''}`.trim();
+        await sql`UPDATE guest_messages SET error = ${error} WHERE account_id = 1 AND id = ${row.id}`;
+      }
+    }
   }
   return { status: again ? 'scheduled' : status, error };
 }

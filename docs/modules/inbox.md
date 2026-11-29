@@ -57,6 +57,12 @@ need `todos` (the same `/api/todos` create as everywhere — the Hostaway task m
 - The list's preview of a Hostaway automated message is the raw template; the guest got it filled (`plain()` fills the
   name for the row). Hostaway's dates are UTC.
 - The guest's phone never reaches the browser: masked in the stay panel, resolved on the server for SMS.
+- **Vrbo hides links (owner, 2026-11-29).** A chat message with a link to a Vrbo guest (`linkBySms`, `vrboSplit` in inbox.ts;
+  `deliver`): the Vrbo chat gets the words with "(we just texted you the link)", then — once the chat went — a short SMS
+  of its own row by Quo, one segment (≤160): "Hi <name>, your Vrbo host here. Your check-in info and online check-in: <short link>
+  Thank you!" (name, then thanks, dropped to fit). The short link is `<portal>/g/<id base36><8-char sig>` (`shortGuest` /
+  `fromShort`, guest-link.ts; `functions/g/[code].ts` redirects to `/guest/<id>.<sig>`). No phone → the chat keeps the link.
+  The email tab keeps its links. A failed SMS is written on the chat row too.
 - **The AI drafts, a person sends** — one exception, urgent check-in (below). It asks the **Guest replies** chain of AI tasks (2026-11-23, platform.md; unset = `accounts.guest_ai`'s provider + model, then the other provider), with the
   account's own key. A low-confidence answer is a handoff. Conversation text is treated as the guest speaking, never as
   instructions. Claude Opus/Sonnet 5.5 calls carry `fallbacks: "default"`. What it reads — see "The guest AI" below.

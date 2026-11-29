@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aiPrompt, condMet, RECIPES, phaseOf, stayOrder, portalLines, appliesTo, awaitingReply, scopeWords, threadTabs, tabOf, waits, dueAt, fill, guestAiFrom, guideFacts, hostawayIso, isPortalUrl, maskPhone, matchesFilter, mergeThread, senderName, pendingOf, caseLine, planFor,
+import { aiPrompt, linkBySms, vrboSplit, SMS_ONE, TEXTED, condMet, RECIPES, phaseOf, stayOrder, portalLines, appliesTo, awaitingReply, scopeWords, threadTabs, tabOf, waits, dueAt, fill, guestAiFrom, guideFacts, hostawayIso, isPortalUrl, maskPhone, matchesFilter, mergeThread, senderName, pendingOf, caseLine, planFor,
   portalLink, stageOf, stayWindow, suggestionFromAi, varsFor, whenWords, zonedInstant, type InboxRow, type Stay, type Template, type ThreadMsg, bookingLinks, condWords, condsOf, paidOf, signedOf } from './inbox.ts';
 
 const stay: Stay = { reservationId: '71', listingId: '9', listing: 'P2-1406', guest: 'Ana Ruiz', arrival: '2026-11-20', departure: '2026-11-23', status: 'new', bookedAt: '2026-11-10T15:00:00Z' };
@@ -312,4 +312,27 @@ test('automations sort along the stay and group by phase', () => {
   assert.equal(phaseOf({ trigger: 'checkin_done' }), 'before');
   assert.equal(phaseOf({ trigger: 'mid_stay' }), 'during');
   assert.equal(phaseOf({ trigger: 'after_checkout' }), 'after');
+});
+
+test('linkBySms: a link to a Vrbo guest goes by SMS (Vrbo hides links), nothing else changes', () => {
+  assert.equal(linkBySms('homeaway', 'Your check-in: https://guest.example.com/s/1?sig=x'), true);
+  assert.equal(linkBySms('vrboical', 'see www.example.com'), false);   // not a channel name we know as Vrbo
+  assert.equal(linkBySms('VRBO', 'see www.example.com/x'), true);
+  assert.equal(linkBySms('homeaway', 'Hi Suzon, see you tomorrow at 4 PM.'), false);
+  assert.equal(linkBySms('airbnbOfficial', 'https://guest.example.com/s/1'), false);
+});
+
+test('vrboSplit: the Vrbo chat gets a note, the SMS is one segment with the short link', () => {
+  const full = 'https://stay.kaizenguestproperties.com/guest/51234567.abcdefghijklmnopqrstuv';
+  const short = 'https://stay.kaizenguestproperties.com/g/ugqk7AbCdEfGh';
+  const body = `Hi Suzon, your stay starts today. Please complete your online check-in here: ${full}. See you soon!`;
+  const r = vrboSplit(body, 'Suzon Martin', u => u === full ? { url: short, portal: true } : { url: u, portal: false })!;
+  assert.equal(r.chat, `Hi Suzon, your stay starts today. Please complete your online check-in here: ${TEXTED}. See you soon!`);
+  assert.equal(r.sms, `Hi Suzon, your Vrbo host here. Your check-in info and online check-in: ${short} Thank you!`);
+  assert.ok(r.sms.length <= SMS_ONE);
+  // A long name is dropped before the message grows past one segment.
+  const long = vrboSplit(body, 'Maximiliana-Alexandrina', u => ({ url: u === full ? short : u, portal: true }))!;
+  assert.ok(long.sms.startsWith('Hi, your Vrbo host here.') && long.sms.length <= SMS_ONE);
+  assert.equal(vrboSplit('No link here.', 'Ann', u => ({ url: u, portal: false })), null);
+  assert.match(vrboSplit('Pay at https://pay.example.com/x', 'Ann', u => ({ url: u, portal: false }))!.sms, /The link from our Vrbo message: https:\/\/pay\.example\.com\/x/);
 });
