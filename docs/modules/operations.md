@@ -232,8 +232,8 @@ key had no SOPs.
   permission `crew` (not assignable; opens /api/crew + /api/settings only); exempt from the
   allow-list; a member row for the same address wins and roster save refuses a member's address.
   **Cleaners never see stars** — stripped from the payload, not just hidden.
-- Invoice = done, assigned, not-void cleans in the period — per cleaner: **weekly Saturday–Friday, paid
-  the next Saturday**, or **monthly, the whole month, paid in the first days of the next** — + approved extras on
+- Invoice = done, assigned, not-void cleans in the period — per cleaner: **weekly Sunday–Saturday, paid
+  the next Sunday** (owner 2026-11-30; was Sat–Fri — no payouts existed, so no invoice number moved), or **monthly, the whole month, paid in the first days of the next** — + approved extras on
   them; void rows listed as "not paid" with the reason; unpriced counted, never $0.
 - Extras: cleaner, own clean, done, ≤60 days, ≤$500, optional receipts/photos (≤5, 15 MB, image or
   PDF) to Drive "Kaizen — crew extras" uploaded BEFORE the row is saved. Team approves (note

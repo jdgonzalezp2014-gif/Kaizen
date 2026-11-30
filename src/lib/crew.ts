@@ -13,9 +13,9 @@ export type InvoicePeriod = 'weekly' | 'monthly';
 
 export interface Period {
   from: DateStr; to: DateStr; label: string;
-  /** When it is paid: the Saturday after a week; a month, from the first of the next one. */
+  /** When it is paid: the Sunday after a week; a month, from the first of the next one. */
   payday: DateStr;
-  /** The same, in words: "Saturday, Oct 17" or "the first days of November". */
+  /** The same, in words: "Sunday, Oct 18" or "the first days of November". */
   payNote: string;
   /** Dates the team picked (Operations → Cleaners), not one of the cleaner's invoice periods. */
   custom?: boolean;
@@ -50,15 +50,15 @@ const dow = (d: DateStr) => new Date(`${d}T12:00:00Z`).getUTCDay();   // 0 = Sun
 const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /**
- * The invoice period holding a day. Kaizen's crew week runs Saturday to
- * Friday and is paid the next day, Saturday; a monthly invoice covers the
+ * The invoice period holding a day. Kaizen's crew week runs Sunday to
+ * Saturday and is paid the next day, Sunday (owner, 2026-11-30; was Sat–Fri); a monthly invoice covers the
  * whole month and is paid in the first days of the next — no fixed day.
  */
 export function periodOf(d: DateStr, kind: InvoicePeriod): Period {
   if (kind === 'weekly') {
-    const from = addDays(d, -((dow(d) - 6 + 7) % 7)), to = addDays(from, 6);
+    const from = addDays(d, -dow(d)), to = addDays(from, 6);
     const payday = addDays(to, 1);
-    return { from, to, label: `${md(from)} – ${md(to)}, ${to.slice(0, 4)}`, payday, payNote: `Saturday, ${md(payday)}` };
+    return { from, to, label: `${md(from)} – ${md(to)}, ${to.slice(0, 4)}`, payday, payNote: `Sunday, ${md(payday)}` };
   }
   const from = startOfMonth(d), to = endOfMonth(d), payday = addDays(to, 1);
   return { from, to, label: `${MON[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`, payday,

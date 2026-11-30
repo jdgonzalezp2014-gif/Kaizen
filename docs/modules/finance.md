@@ -81,8 +81,7 @@ Cleaning costs now sync hourly on the clock (slack-cron.ts → `syncCleaningCost
   Handymen and purchases (owner 2026-11-23, "every expense has to show — now"): checked — every approved repair, purchase
   and field charge IS in `expenses`; what was missing is approval: 13 handyman charges ($490, Tim, 10-28..11-17) sit
   `pending` in `field_expenses`. Analytics lists pending charges apart ("Waiting approval", any date, never in the total).
-- Cleaner pay weeks are Saturday–Friday (crew.ts `periodOf`); the owner asked for Sunday–Saturday there too — asked
-  before changing (it moves invoices and payday). Operations module.
+- Cleaner (and handyman) pay weeks are Sunday–Saturday since 2026-11-30, like Analytics (crew.ts `periodOf`).
 
 - Stripe payout reconciliation (bank ↔ payouts) — not built (owner, 2026-11-17: later).
 - Expedia's commission is not in Hostaway: Expedia stays carry no channel fee.

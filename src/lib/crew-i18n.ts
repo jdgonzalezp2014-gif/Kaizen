@@ -47,11 +47,11 @@ export function periodLabel(lang: Lang, p: Period, kind: InvoicePeriod): string 
   }
   return lang === 'es' ? `${MONTH.es[a.m]} ${a.y}` : `${MON.en[a.m]} ${a.y}`;
 }
-/** When it is paid: "Saturday, Oct 17" / "el sábado 17 oct"; "the first days of November" / "los primeros días de noviembre". */
+/** When it is paid: "Sunday, Oct 18" / "el domingo 18 oct"; "the first days of November" / "los primeros días de noviembre". */
 export function payNote(lang: Lang, p: Period, kind: InvoicePeriod): string {
   if (p.custom) return lang === 'es' ? 'con el periodo de factura de cada limpieza' : p.payNote;
   const q = parts(p.payday);
-  if (kind === 'weekly') return lang === 'es' ? `el sábado ${q.d} ${MON.es[q.m]}` : `Saturday, ${MON.en[q.m]} ${q.d}`;
+  if (kind === 'weekly') return lang === 'es' ? `el domingo ${q.d} ${MON.es[q.m]}` : `Sunday, ${MON.en[q.m]} ${q.d}`;
   return lang === 'es' ? `los primeros días de ${MONTH.es[q.m]}` : `the first days of ${MONTH.en[q.m]}`;
 }
 
@@ -103,7 +103,7 @@ export const TX = {
   en: {
     loading: 'Loading your cleans…', loadFail: 'Could not load your page.',
     hi: (name: string) => `Hi, ${name}`, inactive: 'inactive', notPriced: 'not priced', notSaved: 'Not saved.',
-    periodField: (k: InvoicePeriod) => `Invoice period (${k === 'weekly' ? 'weekly, Saturday to Friday, paid Saturday' : 'monthly, paid in the first days of the next month'})`,
+    periodField: (k: InvoicePeriod) => `Invoice period (${k === 'weekly' ? 'weekly, Sunday to Saturday, paid Sunday' : 'monthly, paid in the first days of the next month'})`,
     cleansTitle: (label: string) => `Cleans — ${label}`,
     paidCount: (k: number) => `${k} paid`, soFar: ' so far', notPaidCount: (k: number) => `○ ${k} not paid`,
     flaggedCount: (k: number) => `⚑ ${k} flagged`, extrasWaiting: (k: number) => `○ ${n(k, 'extra', 'extras')} waiting`,
@@ -209,7 +209,7 @@ export const TX = {
   es: {
     loading: 'Cargando tus limpiezas…', loadFail: 'No se pudo cargar tu página.',
     hi: (name: string) => `Hola, ${name}`, inactive: 'inactivo', notPriced: 'sin precio', notSaved: 'No se guardó.',
-    periodField: (k: InvoicePeriod) => `Periodo de invoice (${k === 'weekly' ? 'semanal, de sábado a viernes, se paga el sábado' : 'mensual, se paga los primeros días del mes siguiente'})`,
+    periodField: (k: InvoicePeriod) => `Periodo de invoice (${k === 'weekly' ? 'semanal, de domingo a sábado, se paga el domingo' : 'mensual, se paga los primeros días del mes siguiente'})`,
     cleansTitle: (label: string) => `Limpiezas — ${label}`,
     paidCount: (k: number) => `${n(k, 'pagada', 'pagadas')}`, soFar: ' hasta ahora', notPaidCount: (k: number) => `○ ${n(k, 'sin pago', 'sin pago')}`,
     flaggedCount: (k: number) => `⚑ ${n(k, 'marcada', 'marcadas')}`, extrasWaiting: (k: number) => `○ ${n(k, 'extra', 'extras')} en espera`,

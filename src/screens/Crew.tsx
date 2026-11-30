@@ -157,7 +157,7 @@ export function CrewAdmin({ roster, canEdit, canPay = false, onRoster }: { roste
                     onChange={e => void crewAdminAction({ action: 'invoicePeriod', name, period: e.target.value })
                       .then(r => { if (r.ok) { if (period === null && to === null) void load(); else pick(null); } else setErr(r.message ?? 'Could not save.'); })
                       .catch(x => setErr(String(x)))}>
-              <option value="weekly">weekly (Sat–Fri, paid Saturday)</option>
+              <option value="weekly">weekly (Sun–Sat, paid Sunday)</option>
               <option value="monthly">monthly (paid early the next month)</option>
             </select></label>
         )}

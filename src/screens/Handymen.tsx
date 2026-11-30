@@ -67,7 +67,7 @@ export function VendorAdmin({ canEdit, canPay }: { canEdit: boolean; canPay: boo
                   onChange={e => void vendorAdminAction({ action: 'invoicePeriod', vendor: shown.vendor.name, period: e.target.value })
                     .then(r => { if (r.ok) { if (period === null && to === null) void load(); else pick(null); } else setErr(r.message ?? 'Could not save.'); })
                     .catch(x => setErr(String(x)))}>
-            <option value="weekly">weekly (Sat–Fri, paid Saturday)</option>
+            <option value="weekly">weekly (Sun–Sat, paid Sunday)</option>
             <option value="monthly">monthly (paid early the next month)</option>
           </select></label>}
         {shown && canEdit && !adding && <button className="chip" onClick={() => setAdding(true)}>+ Add a job</button>}

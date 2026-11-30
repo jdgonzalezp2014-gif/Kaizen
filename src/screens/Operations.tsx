@@ -1910,7 +1910,7 @@ function CrewSetup({ cfg, roster, setRoster, save }: {
                 <td><input type="email" value={c.email ?? ''} placeholder="name@example.com"
                            onChange={e => set(i, { email: e.target.value || null })} /></td>
                 <td><select value={c.invoicePeriod ?? 'monthly'} onChange={e => set(i, { invoicePeriod: e.target.value as 'weekly' | 'monthly' })}>
-                  <option value="weekly">weekly (Sat–Fri, paid Saturday)</option><option value="monthly">monthly (paid early the next month)</option></select></td>
+                  <option value="weekly">weekly (Sun–Sat, paid Sunday)</option><option value="monthly">monthly (paid early the next month)</option></select></td>
                 {/* §129: what their page opens in; they can switch it on the page, and it is remembered. */}
                 <td><select value={c.lang ?? 'en'} onChange={e => set(i, { lang: e.target.value as 'en' | 'es' })}>
                   <option value="en">English</option><option value="es">Español</option></select></td>

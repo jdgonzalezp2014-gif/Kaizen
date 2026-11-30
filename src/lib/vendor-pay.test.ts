@@ -32,8 +32,8 @@ test('a vendor invoice: done jobs in the period, not-paid ones listed apart, ope
 
 test('the invoice is open until its last day; a custom span keeps the vendor prefix', () => {
   const p = periodOf('2026-10-25', 'weekly');
-  assert.equal(buildVendorInvoice('Tim', p, [], '2026-10-30').open, true);
-  assert.equal(buildVendorInvoice('Tim', p, [], '2026-10-31').open, false);
+  assert.equal(buildVendorInvoice('Tim', p, [], '2026-10-31').open, true);
+  assert.equal(buildVendorInvoice('Tim', p, [], '2026-11-01').open, false);
   assert.match(vendorInvoiceNumber('PGA maintenance', customPeriod('2026-10-01', '2026-10-20')), /^KZ-V-PGAMAINTEN-20261001$/);
 });
 

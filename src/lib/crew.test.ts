@@ -8,20 +8,20 @@ const clean = (key: string, date: string, extra: Partial<CrewClean> = {}): CrewC
 const extra = (id: string, key: string, status: CrewExtra['status'], amount = 20): CrewExtra =>
   ({ id, key, amount, description: 'laundry', status, decisionNote: null, decidedBy: null, createdAt: '2026-10-01' });
 
-test('a week runs Saturday to Friday and is paid the Saturday after; a month, in the first days of the next', () => {
+test('a week runs Sunday to Saturday and is paid the Sunday after; a month, in the first days of the next', () => {
   // 2026-10-11 is a Sunday; 2026-10-10 a Saturday; 2026-10-16 a Friday.
-  const week = { from: '2026-10-10', to: '2026-10-16', label: 'Oct 10 – Oct 16, 2026', payday: '2026-10-17', payNote: 'Saturday, Oct 17' };
+  const week = { from: '2026-10-11', to: '2026-10-17', label: 'Oct 11 – Oct 17, 2026', payday: '2026-10-18', payNote: 'Sunday, Oct 18' };
   assert.deepEqual(periodOf('2026-10-11', 'weekly'), week);
-  assert.deepEqual(periodOf('2026-10-10', 'weekly'), week);          // Saturday opens the week
-  assert.deepEqual(periodOf('2026-10-16', 'weekly'), week);          // Friday closes it
-  assert.equal(periodOf('2026-10-17', 'weekly').from, '2026-10-17');  // payday is the next week's first day
+  assert.deepEqual(periodOf('2026-10-17', 'weekly'), week);          // Saturday closes it
+  assert.equal(periodOf('2026-10-10', 'weekly').from, '2026-10-04');  // the Saturday before is last week
+  assert.equal(periodOf('2026-10-18', 'weekly').from, '2026-10-18');  // payday is the next week's first day
   assert.deepEqual(periodOf('2026-10-11', 'monthly'),
     { from: '2026-10-01', to: '2026-10-31', label: 'Oct 2026', payday: '2026-11-01', payNote: 'the first days of November' });
   assert.equal(periodOf('2026-12-15', 'monthly').payNote, 'the first days of January');
 });
 
 test('recent periods go back without gaps, newest first', () => {
-  assert.deepEqual(recentPeriods('2026-10-11', 'weekly', 3).map(p => p.from), ['2026-10-10', '2026-10-03', '2026-09-26']);
+  assert.deepEqual(recentPeriods('2026-10-11', 'weekly', 3).map(p => p.from), ['2026-10-11', '2026-10-04', '2026-09-27']);
   assert.deepEqual(recentPeriods('2026-01-15', 'monthly', 2).map(p => p.from), ['2026-01-01', '2025-12-01']);
 });
 

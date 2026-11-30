@@ -11,9 +11,9 @@ test('English reads exactly as before; Spanish dates, periods and paydays', () =
   assert.equal(periodLabel('en', m, 'monthly'), m.label);
   assert.equal(payNote('en', w, 'weekly'), w.payNote);
   assert.equal(payNote('en', m, 'monthly'), m.payNote);
-  assert.equal(periodLabel('es', w, 'weekly'), '10 oct – 16 oct 2026');
+  assert.equal(periodLabel('es', w, 'weekly'), '11 oct – 17 oct 2026');
   assert.equal(periodLabel('es', m, 'monthly'), 'octubre 2026');
-  assert.equal(payNote('es', w, 'weekly'), 'el sábado 17 oct');
+  assert.equal(payNote('es', w, 'weekly'), 'el domingo 18 oct');
   assert.equal(payNote('es', m, 'monthly'), 'los primeros días de noviembre');
 });
 
