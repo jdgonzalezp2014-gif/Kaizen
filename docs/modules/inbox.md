@@ -213,6 +213,8 @@ or answer; for now a draft that can be sent or not; later it takes care of it."
   (Tue 4 PM = check-in time, so a Tuesday arrival gets it: roll them back once emptied / bring them in on the way in). City of Frisco: carts
   out by 7 AM, emptied 7 AM to 7 PM, trash + recycling same day. Meant for the Frisco houses only (Amber Valley, Concord, Napa Valley,
   Preston Vineyard, Quest, Timber Crest — not Bobcat, Celina). Tuesday pickup is the owner's word, not checked per address.
+  Live 2026-11-30 (owner: "send them now"): templates 11 (Trash night) + 12 (Bins back in), ON, scoped to the 6 houses; first Trash night went
+  to 4 stays that evening (sent at 6 PM once, then set back to Mon 7 PM).
 
 ## Who sent it + attachments (owner, 2026-11-23)
 
