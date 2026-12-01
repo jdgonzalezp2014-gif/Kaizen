@@ -490,18 +490,50 @@ function Arrival({ g }: { g: GuestGuide | null }) {
           {st.photos && st.photos.length > 0 && <span className={`g-pics n${st.photos.length}`}>
             {st.photos.map((id, j) => <button key={id} className="g-pic" onClick={() => setView({ step: i, i: j })} aria-label={`Open photo ${j + 1} of ${st.title}`}>
               <img src={checkinPhotoUrl(id)} alt={`${st.title} — photo`} loading="lazy" /></button>)}</span>}
-          {(st.pin || st.link) && <span className="g-maps">
-            {st.pin && <><a className="chip" href={googleDir(st.pin)} target="_blank" rel="noopener noreferrer"><Icon n="pin" /> Google Maps</a>
-              <a className="chip" href={appleDir(st.pin)} target="_blank" rel="noopener noreferrer"><Icon n="pin" /> Apple Maps</a></>}
-            {st.link && <a className="chip" href={st.link} target="_blank" rel="noopener noreferrer"><Icon n="eye" /> Watch video</a>}</span>}</div>
+          {st.link && <VideoButton url={st.link} />}
+          {st.pin && <MapButtons google={googleDir(st.pin)} apple={appleDir(st.pin)} />}</div>
       </li>)}
     </ol>}
     {g.address && <div className="g-gi"><span className="g-k">Address</span><b>{g.address}</b>
-      <a className="chip" href={mapsUrl(g.address)} target="_blank" rel="noopener noreferrer"><Icon n="pin" /> Open in Maps</a></div>}
+      <MapButtons google={mapsUrl(g.address)} apple={`https://maps.apple.com/?daddr=${encodeURIComponent(g.address)}`} /></div>}
     {view && g.steps?.[view.step]?.photos && <Lightbox title={g.steps[view.step]!.title} photos={g.steps[view.step]!.photos!} at={view.i}
       move={i => setView(v => v && { ...v, i })} close={() => setView(null)} />}
   </div>;
 }
+
+/** YouTube id of a link, for its thumbnail; null for other hosts. */
+function youTubeId(url: string): string | null {
+  const m = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/);
+  return m ? m[1]! : null;
+}
+
+/** A step's video as a big play button (owner, 2026-11-30: older guests got lost with the small "Watch video" chip);
+ *  a YouTube link shows its thumbnail with ▶ on it. */
+function VideoButton({ url }: { url: string }) {
+  const yt = youTubeId(url);
+  return <a className="g-video" href={url} target="_blank" rel="noopener noreferrer">
+    {yt && <span className="g-video-pic"><img src={`https://i.ytimg.com/vi/${yt}/hqdefault.jpg`} alt="" loading="lazy" /><span className="g-play big" aria-hidden><PlayMark /></span></span>}
+    <span className="g-video-row">{!yt && <span className="g-play" aria-hidden><PlayMark /></span>}
+      <span><b>Watch the video</b><small>Tap here — it shows you how to get in</small></span></span>
+  </a>;
+}
+const PlayMark = () => <svg viewBox="0 0 24 24" width="22" height="22"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg>;
+
+/** Directions as two big buttons with the Google Maps and Apple Maps marks, so the guest picks the app they know. */
+function MapButtons({ google, apple }: { google: string; apple: string }) {
+  return <span className="g-maps">
+    <a className="g-mapbtn" href={google} target="_blank" rel="noopener noreferrer"><GoogleMapsMark /><span><small>Directions in</small><b>Google Maps</b></span></a>
+    <a className="g-mapbtn" href={apple} target="_blank" rel="noopener noreferrer"><AppleMapsMark /><span><small>Directions in</small><b>Apple Maps</b></span></a>
+  </span>;
+}
+const GoogleMapsMark = () => <svg viewBox="0 0 24 34" width="26" height="36" aria-hidden>
+  <defs><clipPath id="gm-pin"><path d="M12 0C5.4 0 0 5.3 0 11.9c0 8.4 10.2 19.6 11 21.6.3.6 1.7.6 2 0 .8-2 11-13.2 11-21.6C24 5.3 18.6 0 12 0z" /></clipPath></defs>
+  <g clipPath="url(#gm-pin)"><rect width="24" height="34" fill="#34A853" /><path d="M0 0h13L0 17z" fill="#1A73E8" /><path d="M13 0h11v11L4 26 0 17z" fill="#EA4335" />
+    <path d="M0 17l4 9-4 8z" fill="#FBBC04" /><path d="M24 11v6L8 34H4l0-8z" fill="#FBBC04" /></g>
+  <circle cx="12" cy="11.9" r="4.3" fill="#fff" /></svg>;
+const AppleMapsMark = () => <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden>
+  <rect width="32" height="32" rx="7.5" fill="#E8F3E1" /><path d="M0 22L22 0h6L0 28z" fill="#F9D86A" /><path d="M14 32L32 14v5L19 32z" fill="#fff" />
+  <circle cx="21" cy="21" r="7" fill="#1E88F5" stroke="#fff" strokeWidth="1.6" /><path d="M21 16.6l3.2 7.6-3.2-1.6-3.2 1.6z" fill="#fff" /></svg>;
 
 /** A step's photos full screen (owner, 2026-11-09: "the guests cannot open the photos, they are tiny"): tap to open,
  *  ‹ › or swipe between them, tap outside / ✕ / Esc to close. */
