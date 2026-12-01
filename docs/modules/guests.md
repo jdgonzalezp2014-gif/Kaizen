@@ -360,6 +360,7 @@ $75 minimum; the arrival guide locked until paid *and* a release time; no fee on
 
 ### The real door — Phase 2 (owner 2026-11-23: "what is missing to migrate the guest portal? create it") — migration 123
 
+- While the stay loads (or the link is bad) `GuestSplash` shows the gold KAIZEN · Guest Properties wordmark full-screen on the guest palette (light/dark like the portal) — 2026-11-30, f0b2c20.
 - `/guest/<res>.<sig>` (`GuestLinkPage`) is the whole portal now, from the server: `GET /api/report-link?stay=<token>` (`functions/_lib/guest-stay.ts`
   `stayGet` → `loadStay`): Hostaway's reservation (`fetchReservationDetail`) + the house (`guestHouse`: Repository, guide, cover, live calendar) →
   `stayFrom` (`src/lib/guest-stay.ts`, tested). `POST ?stay=` saves the guest's answers (`guest_flows.flow`, `cleanFlow`); the page saves every
