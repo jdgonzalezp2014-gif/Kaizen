@@ -3230,7 +3230,8 @@ html:root.guest-brand[data-theme='light'] {
 .g-pics.n2 { grid-template-columns: 1fr 1fr; }
 .g-pics.n3 { grid-template-columns: 1fr 1fr 1fr; }
 /* Arrival photos use the card's full width (out from under the step number) and stand taller (2026-11-30: "too small to see"). */
-.g-stepb .g-pics, .g-stepb .g-acts { margin-left: -42px; }
+.g-stepb .g-pics, .g-stepb .g-acts, .g-stepb .g-text { margin-left: -42px; }
+.g-stepb .g-text { margin-top: 4px; }
 .g-stepb .g-pics.n2 img, .g-stepb .g-pics.n3 img { aspect-ratio: 1; }
 .g-pic { position: relative; }
 .g-pic-hint { position: absolute; left: 6px; bottom: 6px; display: flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px;
