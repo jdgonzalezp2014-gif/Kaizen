@@ -157,7 +157,7 @@ $75 minimum; the arrival guide locked until paid *and* a release time; no fee on
 - **Tabs Stay · Check-in · Extras (owner, 2026-11-09 — "check-in is super important, apart")**: Check-in = its own tab
   (steps + photos, or the lock + pay card); Stay = hero, pay, a Check-in shortcut, then the house manual inline under "Your stay".
 - **Two sections on the stay page (2026-11-09, migration 108 `checkin_guides.house`)**: **Check-in instructions** = the steps
-  (≤ 3 photos each, inline; video link opens in a new tab — owner: "photos inline, videos in a new tab") + address;
+  (≤ 3 photos each, inline; video link opens in a new tab — owner: "photos inline, videos in a new tab"; 2026-11-30 18c2094: big "Watch the video" button with ▶ (YouTube thumbnail when YouTube) and big Google Maps / Apple Maps buttons with their marks — older guests got lost) + address;
   **House manual** = record's Wi-Fi (copy), times, parking, then the builder's items (`house`: title + text, ≤ 10, e.g. Trash),
   guest access, rules, full-guide link, phone. Both locked by the same rule (paid + release time).
   Photos: `/api/checkin-photo` — POST into the record's Drive folder "Check-in photos" (`checkinPhotoFolder`, repo-store);
