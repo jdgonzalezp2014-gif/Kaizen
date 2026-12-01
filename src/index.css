@@ -4182,7 +4182,7 @@ button.ix-auto-card.recipe .ix-auto-when { color: var(--muted); display: block; 
   .ix-pop .ix-thread { position: static; inset: auto; z-index: auto; flex: 1; min-height: 0; }
 }
 /* Guest link splash (loading / bad link): gold wordmark centred on the guest palette, a thin gold sweep while it loads. */
-.gs-splash { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px 16px; background: var(--bg); color: var(--ink); font-family: var(--g-text); text-align: center; }
+.gs-splash { position: fixed; inset: 0; z-index: 50; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px 16px; background: var(--bg); color: var(--ink); font-family: var(--g-text); text-align: center; }
 .gs-mark { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .gs-word { font-family: var(--g-display); font-size: 34px; font-weight: 300; letter-spacing: .42em; margin-right: -.42em; color: var(--accent); }
 .gs-sub { font-size: 11px; font-weight: 500; letter-spacing: .32em; margin-right: -.32em; text-transform: uppercase; color: var(--muted); }
