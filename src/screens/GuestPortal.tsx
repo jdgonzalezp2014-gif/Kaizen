@@ -4,7 +4,7 @@
  * into its detail. Owner: premium because it sells, simple enough for anyone — no explaining text on screen.
  * Demo data only: nothing is charged, nothing goes to Hostaway; `send` is the seam for the API.
  */
-import { cloneElement, isValidElement, useEffect, useRef, useState } from 'react';
+import { cloneElement, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Carousel } from './Work.tsx';
 import { DEFAULT_FIELDS, DEFAULT_FIELDS_AFTER, appleDir, googleDir, type HouseItem } from '../lib/checkin.ts';
 import { checkinPhotoUrl } from '../api.ts';
@@ -748,6 +748,16 @@ function PendingPayments({ pending, saidPaid, open, setOpen }: { pending: StayCh
   </section>;
 }
 
+/** The guest link's first screen while the stay loads (or when the link is bad): the brand wordmark in gold on the
+ *  guest palette instead of a plain line of text — owner, 2026-11-30. Tenant-specific (docs/product.md). */
+function GuestSplash({ children }: { children: ReactNode }) {
+  useGuestTheme();
+  return <div className="gs-splash">
+    <div className="gs-mark"><span className="gs-word">KAIZEN</span><span className="gs-sub">Guest Properties</span></div>
+    {children}
+  </div>;
+}
+
 type StayAnswer = { ok: true; stay: GuestStay; flow: Flow; open: boolean } | { ok: false; message?: string };
 export function GuestLinkPage() {
   const gl = guestLink(location.pathname);
@@ -772,8 +782,8 @@ export function GuestLinkPage() {
       .then(j => { if (j.ok) { setData({ stay: j.stay, flow: j.flow }); setSaveNote(''); } else setSaveNote(j.message ?? 'Not saved — check the connection.'); })
       .catch(() => setSaveNote('Not saved — check the connection.'));
   };
-  if (bad) return <div className="report-page v-page g-page"><p className="banner warn">▲ {bad}</p></div>;
-  if (!data) return <div className="report-page v-page g-page"><p className="note">Loading your stay…</p></div>;
+  if (bad) return <GuestSplash><p className="banner warn">▲ {bad}</p></GuestSplash>;
+  if (!data) return <GuestSplash><p className="gs-note" role="status">Preparing your stay</p><span className="gs-bar" aria-hidden="true" /></GuestSplash>;
   const pending = charges.filter(c => c.status === 'pending');
   const hourOf = (need: string) => { const c = pending.find(x => x.need === need && x.hour != null); return c ? timeOfHour(c.hour!) : null; };
   const due: Due = { checkin: hourOf('checkin'), checkout: hourOf('checkout'),

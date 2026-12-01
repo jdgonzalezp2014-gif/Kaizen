@@ -38,6 +38,7 @@ come later for a fully in-page look. Built 2026-11-15 (`functions/_lib/guest-pay
 - `account_id = 1` in queries throughout `functions/` → needs the signed-in user's account.
 - Cloudflare Access + one Pages project → each tenant needs sign-in by account (or one Access app with many accounts).
 - Guest portal brand: Kaizen's black + gold and Quattrocento / Open Sans (`.guest-brand`). Should become per-account
+- Guest link loading splash (`GuestSplash`, 2026-11-30): hard-coded "KAIZEN · Guest Properties" wordmark — should come from the account (name or logo).
   (logo, 2 colours, 2 fonts).
 - Times: Texas (`America/Chicago`) for the 8 PM early/late cut-off; New York for the board. Should be a per-account time zone.
 - Prices: early / late $20/hour, damage-protection defaults by unit type (`PROTECTION_DEFAULTS`), upsell placeholders.

@@ -4181,3 +4181,14 @@ button.ix-auto-card.recipe .ix-auto-when { color: var(--muted); display: block; 
   .ix.ix-pop { display: flex; flex-direction: column; overflow: hidden; }
   .ix-pop .ix-thread { position: static; inset: auto; z-index: auto; flex: 1; min-height: 0; }
 }
+/* Guest link splash (loading / bad link): gold wordmark centred on the guest palette, a thin gold sweep while it loads. */
+.gs-splash { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px 16px; background: var(--bg); color: var(--ink); font-family: var(--g-text); text-align: center; }
+.gs-mark { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.gs-word { font-family: var(--g-display); font-size: 34px; font-weight: 300; letter-spacing: .42em; margin-right: -.42em; color: var(--accent); }
+.gs-sub { font-size: 11px; font-weight: 500; letter-spacing: .32em; margin-right: -.32em; text-transform: uppercase; color: var(--muted); }
+.gs-note { margin: 0; font-size: 15px; color: var(--muted); }
+.gs-bar { position: relative; width: 120px; height: 2px; border-radius: 2px; overflow: hidden; background: var(--line); }
+.gs-bar::after { content: ''; position: absolute; inset: 0; width: 40%; border-radius: 2px; background: var(--accent); animation: gs-sweep 1.3s ease-in-out infinite; }
+@keyframes gs-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .gs-bar::after { animation: none; width: 100%; opacity: .6; } }
+.gs-splash .banner { max-width: 420px; }
