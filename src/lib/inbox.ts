@@ -250,12 +250,18 @@ export const awaitingReply = (msgs: ThreadMsg[]) => {
 
 // ───────────────────────── templates and schedules ─────────────────────────
 
-export type Trigger = 'manual' | 'booked' | 'checkin_done' | 'before_checkin' | 'after_checkin' | 'mid_stay' | 'before_checkout' | 'after_checkout';
+export type Trigger = 'manual' | 'booked' | 'checkin_done' | 'before_checkin' | 'after_checkin' | 'mid_stay' | 'weekly' | 'before_checkout' | 'after_checkout';
 export const TRIGGERS: [Trigger, string][] = [
   ['manual', 'Only when picked'], ['booked', 'After booking'], ['checkin_done', 'After online check-in'],
   ['before_checkin', 'Before check-in'], ['after_checkin', 'After check-in'], ['mid_stay', 'Mid-stay'],
-  ['before_checkout', 'Before check-out'], ['after_checkout', 'After check-out'],
+  ['weekly', 'On a weekday of the stay'], ['before_checkout', 'Before check-out'], ['after_checkout', 'After check-out'],
 ];
+/**
+ * Weekly (owner, 2026-11-30: Frisco trash night): a day of the week + an hour, kept in `offsetHours` as hours from Sunday 0:00
+ * (Monday 7 PM = 43) — no migration. It goes the first time that moment falls inside the stay (check-in to check-out); once per stay.
+ */
+export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const weekSlot = (offsetHours: number) => { const h = Math.max(0, Math.min(167, Math.round(offsetHours))); return { day: Math.floor(h / 24), hour: h % 24 }; };
 /** Triggers that count from something that happened (a booking, a finished online check-in), not from the stay's dates. */
 export const isEvent = (t: Trigger) => t === 'booked' || t === 'checkin_done';
 /**
@@ -383,6 +389,14 @@ export const RECIPES: { key: string; icon: string; what: string; t: Omit<Templat
   { key: 'midclean', icon: 'home', what: 'Monthly stays (28 nights or more), halfway through: a reminder of the mid-stay cleaning.',
     t: { name: 'Mid-stay cleaning', channel: 'hostaway', trigger: 'mid_stay', offsetHours: 0, holdHours: null, conditions: ['monthly_done'], listingIds: null, active: false,
       body: 'Hi {{first_name}}, we hope you are enjoying your time with us. Your stay includes a mid-stay cleaning. Let us know which day works best for you and we will set it up.' } },
+  // Owner, 2026-11-30: Frisco houses, pickup Tuesday (City of Frisco: carts out by 7 AM, emptied 7 AM to 7 PM, trash and recycling
+  // the same day). Monday night: roll them out; Tuesday 4 PM (check-in time, so an arriving guest gets it too): roll them back.
+  { key: 'trash', icon: 'home', what: 'Monday 7 PM, to guests staying that night: trash pickup is tomorrow, please roll the bins to the street.',
+    t: { name: 'Trash night', channel: 'hostaway', trigger: 'weekly', offsetHours: 24 + 19, holdHours: null, conditions: [], listingIds: null, active: false,
+      body: 'Hi {{first_name}}, a quick favor: tomorrow morning is trash and recycling pickup. Could you please roll both bins out to the curb tonight? Place them by the street with the lids closed and a little space between them. The city empties them during the day, and they can stay out until then. Thank you!' } },
+  { key: 'bins', icon: 'home', what: 'Tuesday 4 PM, to guests in that day (also the ones arriving): roll the bins back once emptied, or on the way in.',
+    t: { name: 'Bins back in', channel: 'hostaway', trigger: 'weekly', offsetHours: 48 + 16, holdHours: null, conditions: [], listingIds: null, active: false,
+      body: 'Hi {{first_name}}, today is trash pickup day. Once the bins by the street have been emptied (the city collects until 7 PM), could you please roll them back to their spot by the garage? If you are just arriving and see them out, you can bring them in on your way in. Thank you so much!' } },
   { key: 'extend', icon: 'calendar', what: 'Two days before check-out, only when the night after check-out is open on the calendar: we have some availability, would they like to extend.',
     t: { name: 'Extend your stay', channel: 'hostaway', trigger: 'before_checkout', offsetHours: 48, holdHours: null, conditions: ['open_done'], listingIds: null, active: false,
       body: 'Hi {{first_name}}, we hope you are having a great stay. If you would like to stay longer, we have some availability after {{checkout}}. Just let us know and we will check it for you.' } },
@@ -423,6 +437,15 @@ export function dueAt(t: Pick<Template, 'trigger' | 'offsetHours'> & Partial<Pic
   const outAt = zonedInstant(s.departure, s.checkOutHour ?? defaults.checkOut, tz).getTime();
   // Mid-stay: the stay's middle day at 10 AM (a half-way instant would land at night), + the wait.
   if (t.trigger === 'mid_stay') return new Date(zonedInstant(addDays(s.arrival, Math.floor(daysBetween(s.arrival, s.departure) / 2)), 10, tz).getTime() + h);
+  if (t.trigger === 'weekly') {
+    const { day, hour } = weekSlot(t.offsetHours);
+    for (let d = s.arrival; d <= s.departure; d = addDays(d, 1)) {
+      if (new Date(`${d}T12:00:00Z`).getUTCDay() !== day) continue;
+      const at = zonedInstant(d, hour, tz).getTime();
+      if (at >= inAt && at < outAt) return new Date(at);
+    }
+    return null;
+  }
   return new Date(t.trigger === 'before_checkin' ? inAt - h : t.trigger === 'after_checkin' ? inAt + h
     : t.trigger === 'before_checkout' ? outAt - h : outAt + h);
 }
@@ -430,10 +453,11 @@ export function dueAt(t: Pick<Template, 'trigger' | 'offsetHours'> & Partial<Pic
 const span = (h: number) => h % 24 === 0 ? `${h / 24} day${h === 24 ? '' : 's'}` : `${h} hour${h === 1 ? '' : 's'}`;
 const WHEN: Record<Exclude<Trigger, 'manual'>, [string, string]> = {
   booked: ['after', 'booking'], checkin_done: ['after', 'online check-in'], before_checkin: ['before', 'check-in'], after_checkin: ['after', 'check-in'],
-  mid_stay: ['after', 'mid-stay'], before_checkout: ['before', 'check-out'], after_checkout: ['after', 'check-out'],
+  mid_stay: ['after', 'mid-stay'], weekly: ['on', 'weekday'], before_checkout: ['before', 'check-out'], after_checkout: ['after', 'check-out'],
 };
 export const whenWords = (t: Pick<Template, 'trigger' | 'offsetHours'> & Partial<Pick<Template, 'holdHours'>>) => {
   if (t.trigger === 'manual') return 'Only when picked';
+  if (t.trigger === 'weekly') { const { day, hour } = weekSlot(t.offsetHours); return `${WEEKDAYS[day]}, ${hour12(hour)}, when the guest is in`; }
   const [side, ev] = WHEN[t.trigger], h = t.offsetHours;
   const base = h === 0 ? (t.trigger === 'checkin_done' ? 'When online check-in is done' : t.trigger === 'mid_stay' ? 'Mid-stay, 10 AM' : `At ${ev}`) : `${span(h)} ${side} ${ev}`;
   return isEvent(t.trigger) && t.holdHours != null ? `${base}, not before ${span(t.holdHours)} ahead of check-in` : base;
@@ -452,6 +476,7 @@ export function stayOrder(t: Pick<Template, 'trigger' | 'offsetHours'> & Partial
     case 'checkin_done': return -(t.holdHours ?? 0) + 0.5; // goes once done, not before its hold — just after a reminder at the same hour
     case 'after_checkin': return h;
     case 'mid_stay': return 10_000 + h;
+    case 'weekly': return 15_000 + h;
     case 'before_checkout': return 20_000 - h;
     case 'after_checkout': return 30_000 + h;
     default: return 100_000;

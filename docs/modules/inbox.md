@@ -207,6 +207,13 @@ or answer; for now a draft that can be sent or not; later it takes care of it."
   After check-out (`phaseOf`), in stay order (`stayOrder`); "Start from" lists only starters not made yet (by name).
 - ⚠ The stay link `/guest/<id>.<sig>` still shows only Pending payments (Phase 2): a guest sent there today cannot do the check-in.
 
+- **Weekly trigger (owner, 2026-11-30, Frisco trash):** `weekly` = a weekday + hour kept in `offsetHours` (hours from Sunday 0:00;
+  `weekSlot`, `WEEKDAYS`), no migration. Goes the first time that moment falls between check-in and check-out — once per stay (the unique
+  index), so a stay with two Mondays gets it only the first week. Starters **Trash night** (Mon 7 PM: bins to the curb) and **Bins back in**
+  (Tue 4 PM = check-in time, so a Tuesday arrival gets it: roll them back once emptied / bring them in on the way in). City of Frisco: carts
+  out by 7 AM, emptied 7 AM to 7 PM, trash + recycling same day. Meant for the Frisco houses only (Amber Valley, Concord, Napa Valley,
+  Preston Vineyard, Quest, Timber Crest — not Bobcat, Celina). Tuesday pickup is the owner's word, not checked per address.
+
 ## Who sent it + attachments (owner, 2026-11-23)
 
 - "Everything shows as Derek": the channels (Airbnb, Vrbo…) show the listing's host account on every host message — Hostaway

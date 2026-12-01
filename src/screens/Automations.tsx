@@ -9,7 +9,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getAutomations, saveInboxSettings, type Automations as Data } from '../api.ts';
-import { COND_SUBJECTS, HOUSE_VARS, MAX_BODY, PHASES, RECIPES, phaseOf, stayOrder, TRIGGERS, VARS, condWords, isEvent, scopeWords, whenWords, type Channel, type Cond, type Template, type Trigger } from '../lib/inbox.ts';
+import { COND_SUBJECTS, HOUSE_VARS, MAX_BODY, PHASES, RECIPES, phaseOf, stayOrder, TRIGGERS, VARS, WEEKDAYS, weekSlot, condWords, isEvent, scopeWords, whenWords, type Channel, type Cond, type Template, type Trigger } from '../lib/inbox.ts';
 import { Hint } from '../components/Hint.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Modal } from '../components/Modal.tsx';
@@ -163,9 +163,15 @@ function Editor({ t, units, live, busy, onClose, onSave, onDelete }: {
       <div className="ix-form ix-tpl-form">
         <label>Name<input value={e.name} maxLength={80} autoFocus={!t.name} onChange={x => setE({ ...e, name: x.target.value })} /></label>
         <div className="ix-form-row">
-          <label>Goes<select value={e.trigger} onChange={x => setE({ ...e, trigger: x.target.value as Trigger })}>
+          <label>Goes<select value={e.trigger} onChange={x => { const tr = x.target.value as Trigger; setE({ ...e, trigger: tr, offsetHours: tr === 'weekly' ? (e.trigger === 'weekly' ? e.offsetHours : 43) : e.trigger === 'weekly' ? 0 : e.offsetHours }); }}>
             {TRIGGERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-          {!manual && <label>{isEvent(e.trigger) ? 'Wait' : 'How long'}<span className="ix-offset">
+          {e.trigger === 'weekly' && <>
+            <label>Day<select value={weekSlot(e.offsetHours).day} onChange={x => setE({ ...e, offsetHours: Number(x.target.value) * 24 + weekSlot(e.offsetHours).hour })}>
+              {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select></label>
+            <label>At<select value={weekSlot(e.offsetHours).hour} onChange={x => setE({ ...e, offsetHours: weekSlot(e.offsetHours).day * 24 + Number(x.target.value) })}>
+              {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{h % 12 === 0 ? 12 : h % 12} {h < 12 ? 'AM' : 'PM'}</option>)}</select></label>
+          </>}
+          {!manual && e.trigger !== 'weekly' && <label>{isEvent(e.trigger) ? 'Wait' : 'How long'}<span className="ix-offset">
             <input type="number" min={0} max={days ? 30 : 720} value={days ? e.offsetHours / 24 : e.offsetHours}
                    onChange={x => setE({ ...e, offsetHours: Math.max(0, Math.round(Number(x.target.value) || 0)) * (days ? 24 : 1) })} />
             <select value={days ? 'd' : 'h'} aria-label="Unit" onChange={x => { const d = x.target.value === 'd'; setDays(d); setE({ ...e, offsetHours: d ? Math.round(e.offsetHours / 24) * 24 : e.offsetHours }); }}>

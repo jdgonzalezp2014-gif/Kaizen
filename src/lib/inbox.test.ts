@@ -308,7 +308,7 @@ test('mid-stay goes on the middle day at 10 AM; monthly and open-night condition
 
 test('automations sort along the stay and group by phase', () => {
   const order = [...RECIPES].sort((a, b) => stayOrder(a.t) - stayOrder(b.t)).map(r => r.key);
-  assert.deepEqual(order, ['welcome', 'pay', 'remind', 'code', 'remind2', 'howis', 'midclean', 'extend', 'out', 'review']);
+  assert.deepEqual(order, ['welcome', 'pay', 'remind', 'code', 'remind2', 'howis', 'midclean', 'trash', 'bins', 'extend', 'out', 'review']);
   assert.equal(phaseOf({ trigger: 'checkin_done' }), 'before');
   assert.equal(phaseOf({ trigger: 'mid_stay' }), 'during');
   assert.equal(phaseOf({ trigger: 'after_checkout' }), 'after');
@@ -335,4 +335,22 @@ test('vrboSplit: the Vrbo chat gets a note, the SMS is one segment with the shor
   assert.ok(long.sms.startsWith('Hi, your Vrbo host here.') && long.sms.length <= SMS_ONE);
   assert.equal(vrboSplit('No link here.', 'Ann', u => ({ url: u, portal: false })), null);
   assert.match(vrboSplit('Pay at https://pay.example.com/x', 'Ann', u => ({ url: u, portal: false }))!.sms, /The link from our Vrbo message: https:\/\/pay\.example\.com\/x/);
+});
+
+test('weekly: the first time the weekday + hour falls inside the stay', () => {
+  const tz = 'America/Chicago';
+  const t = { trigger: 'weekly' as const, offsetHours: 43 }; // Monday 7 PM
+  const base = { reservationId: '1', listingId: '1', listing: 'x', guest: 'A B', status: 'new' };
+  // Sat 12-05 → Wed 12-09: Monday 12-07 7 PM Central = 01:00 UTC Tuesday.
+  assert.equal(dueAt(t, { ...base, arrival: '2026-12-05', departure: '2026-12-09' }, tz)!.toISOString(), '2026-12-08T01:00:00.000Z');
+  // Arriving Monday at 4 PM: in by 7 PM — it goes.
+  assert.equal(dueAt(t, { ...base, arrival: '2026-12-07', departure: '2026-12-08' }, tz)!.toISOString(), '2026-12-08T01:00:00.000Z');
+  // Leaving Monday 11 AM: gone by 7 PM; no other Monday → no moment.
+  assert.equal(dueAt(t, { ...base, arrival: '2026-12-03', departure: '2026-12-07' }, tz), null);
+  // Tuesday 4 PM reaches a guest arriving Tuesday (check-in 4 PM), not one leaving Tuesday at 11.
+  const tue = { trigger: 'weekly' as const, offsetHours: 64 };
+  assert.equal(dueAt(tue, { ...base, arrival: '2026-12-08', departure: '2026-12-10' }, tz)!.toISOString(), '2026-12-08T22:00:00.000Z');
+  assert.equal(dueAt(tue, { ...base, arrival: '2026-12-06', departure: '2026-12-08' }, tz), null);
+  assert.equal(whenWords(t), 'Monday, 7 PM, when the guest is in');
+  assert.equal(phaseOf({ trigger: 'weekly' }), 'during');
 });
