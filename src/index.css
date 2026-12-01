@@ -3200,8 +3200,6 @@ html:root.guest-brand[data-theme='light'] {
 .g-act svg { flex: 0 0 auto; }
 .g-act b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
 .g-video { grid-column: 1 / -1; }
-.g-video-txt { display: flex; flex-direction: column; line-height: 1.2; }
-.g-video small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .g-play { width: 30px; height: 30px; flex: 0 0 30px; border-radius: 9px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 14%, var(--card)); color: var(--accent); }
 .g-play svg { margin-left: 2px; }
 .g-steps + .g-gi { border-top: 1px solid var(--line); padding-top: 12px; }

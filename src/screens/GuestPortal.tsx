@@ -512,7 +512,7 @@ const ExpandMark = () => <svg viewBox="0 0 24 24" width="12" height="12" fill="n
 function VideoButton({ url }: { url: string }) {
   return <a className="g-act g-video" href={url} target="_blank" rel="noopener noreferrer">
     <span className="g-play" aria-hidden><svg viewBox="0 0 24 24" width="16" height="16"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg></span>
-    <span className="g-video-txt"><b>Watch here</b><small>Shows how to get in</small></span>
+    <b>Watch here</b>
   </a>;
 }
 
