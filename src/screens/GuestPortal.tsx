@@ -514,7 +514,7 @@ function VideoButton({ url }: { url: string }) {
   return <a className="g-video" href={url} target="_blank" rel="noopener noreferrer">
     {yt && <span className="g-video-pic"><img src={`https://i.ytimg.com/vi/${yt}/hqdefault.jpg`} alt="" loading="lazy" /><span className="g-play big" aria-hidden><PlayMark /></span></span>}
     <span className="g-video-row">{!yt && <span className="g-play" aria-hidden><PlayMark /></span>}
-      <span><b>Watch here</b><small>Shows how to get in</small></span></span>
+      <span className="g-video-txt"><b>Watch here</b><small>Shows how to get in</small></span><span className="g-go" aria-hidden>›</span></span>
   </a>;
 }
 const PlayMark = () => <svg viewBox="0 0 24 24" width="22" height="22"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg>;

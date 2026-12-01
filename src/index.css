@@ -3205,9 +3205,10 @@ html:root.guest-brand[data-theme='light'] {
 .g-video-pic { position: relative; display: block; aspect-ratio: 16 / 9; background: #000; }
 .g-video-pic img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .85; }
 .g-video-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 60px; }
-.g-video-row > span:last-child { display: flex; flex-direction: column; line-height: 1.25; }
+.g-video-txt { display: flex; flex-direction: column; line-height: 1.25; }
 .g-video-row b { font-size: 17px; }
-.g-play { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 999px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+.g-play { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 14px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 14%, var(--card)); color: var(--accent); }
+.g-video-row .g-go { margin-left: auto; color: var(--accent); }
 .g-play svg { margin-left: 3px; }
 .g-play.big { position: absolute; inset: 0; margin: auto; width: 64px; height: 64px; background: rgba(0,0,0,.6); color: #fff; }
 .g-play.big svg { width: 32px; height: 32px; }
