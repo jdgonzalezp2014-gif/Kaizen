@@ -3231,6 +3231,12 @@ html:root.guest-brand[data-theme='light'] {
 .g-pics { display: grid; gap: 6px; margin-top: 6px; }
 .g-pics.n2 { grid-template-columns: 1fr 1fr; }
 .g-pics.n3 { grid-template-columns: 1fr 1fr 1fr; }
+/* Arrival photos use the card's full width (out from under the step number) and stand taller (2026-11-30: "too small to see"). */
+.g-stepb .g-pics { margin-left: -42px; }
+.g-stepb .g-pics.n2 img, .g-stepb .g-pics.n3 img { aspect-ratio: 1; }
+.g-pic { position: relative; }
+.g-pic-hint { position: absolute; left: 6px; bottom: 6px; display: flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px;
+  background: rgb(0 0 0 / .55); color: #fff; font-size: 12px; font-weight: 600; line-height: 1.3; pointer-events: none; }
 .g-pics img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: var(--tint); display: block; }
 .g-pics.n1 img { aspect-ratio: 16 / 10; }
 .g-links { flex-direction: row; flex-wrap: wrap; gap: 8px; }

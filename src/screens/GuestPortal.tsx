@@ -489,7 +489,8 @@ function Arrival({ g }: { g: GuestGuide | null }) {
         <div className="g-stepb"><b>{st.title}</b>{st.text && <p className="g-text">{boldText(st.text)}</p>}
           {st.photos && st.photos.length > 0 && <span className={`g-pics n${st.photos.length}`}>
             {st.photos.map((id, j) => <button key={id} className="g-pic" onClick={() => setView({ step: i, i: j })} aria-label={`Open photo ${j + 1} of ${st.title}`}>
-              <img src={checkinPhotoUrl(id)} alt={`${st.title} — photo`} loading="lazy" /></button>)}</span>}
+              <img src={checkinPhotoUrl(id)} alt={`${st.title} — photo`} loading="lazy" />
+              {j === 0 && <span className="g-pic-hint" aria-hidden><ExpandMark /> Tap to expand</span>}</button>)}</span>}
           {(st.pin || st.link) && <span className="g-acts">
             {st.pin && <MapButtons google={googleDir(st.pin)} apple={appleDir(st.pin)} />}
             {st.link && <VideoButton url={st.link} />}</span>}</div>
@@ -501,6 +502,10 @@ function Arrival({ g }: { g: GuestGuide | null }) {
       move={i => setView(v => v && { ...v, i })} close={() => setView(null)} />}
   </div>;
 }
+
+/** Corner arrows on a step's first photo (owner, 2026-11-30: older guests did not know the photos open bigger). */
+const ExpandMark = () => <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+  <path d="M14 4h6v6M10 20H4v-6M20 4l-6 6M4 20l6-6" /></svg>;
 
 /** A step's video (owner, 2026-11-30: older guests got lost with the small "Watch video" chip): ▶ + two short lines,
  *  compact so it sits beside the map buttons instead of stacking down the screen. Videos are Drive links (new tab). */
