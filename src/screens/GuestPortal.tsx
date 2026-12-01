@@ -514,7 +514,7 @@ function VideoButton({ url }: { url: string }) {
   return <a className="g-video" href={url} target="_blank" rel="noopener noreferrer">
     {yt && <span className="g-video-pic"><img src={`https://i.ytimg.com/vi/${yt}/hqdefault.jpg`} alt="" loading="lazy" /><span className="g-play big" aria-hidden><PlayMark /></span></span>}
     <span className="g-video-row">{!yt && <span className="g-play" aria-hidden><PlayMark /></span>}
-      <span><b>Watch the video</b><small>Tap here — it shows you how to get in</small></span></span>
+      <span><b>Watch here</b><small>Shows how to get in</small></span></span>
   </a>;
 }
 const PlayMark = () => <svg viewBox="0 0 24 24" width="22" height="22"><path d="M8 5.5v13l11-6.5z" fill="currentColor" /></svg>;
@@ -522,8 +522,8 @@ const PlayMark = () => <svg viewBox="0 0 24 24" width="22" height="22"><path d="
 /** Directions as two big buttons with the Google Maps and Apple Maps marks, so the guest picks the app they know. */
 function MapButtons({ google, apple }: { google: string; apple: string }) {
   return <span className="g-maps">
-    <a className="g-mapbtn" href={google} target="_blank" rel="noopener noreferrer"><GoogleMapsMark /><span><small>Directions in</small><b>Google Maps</b></span></a>
-    <a className="g-mapbtn" href={apple} target="_blank" rel="noopener noreferrer"><AppleMapsMark /><span><small>Directions in</small><b>Apple Maps</b></span></a>
+    <a className="g-mapbtn" href={google} target="_blank" rel="noopener noreferrer"><GoogleMapsMark /><b>Google Maps</b></a>
+    <a className="g-mapbtn" href={apple} target="_blank" rel="noopener noreferrer"><AppleMapsMark /><b>Apple Maps</b></a>
   </span>;
 }
 const GoogleMapsMark = () => <svg viewBox="0 0 24 34" width="26" height="36" aria-hidden>
