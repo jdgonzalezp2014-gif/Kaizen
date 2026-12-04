@@ -6,6 +6,7 @@ import { db, type Env } from '../_lib/db.ts';
 import type { SqlFn } from '../_lib/accounts.ts';
 import { identify, unauthorised } from '../_lib/auth.ts';
 import { paymentAction, paymentsOverview, reservationPayments } from '../_lib/payments-desk.ts';
+import { periodOf } from '../../src/lib/payments-desk.ts';
 
 const answer = (r: { ok: boolean; status?: number }) => {
   const { status, ...rest } = r as { ok: boolean; status?: number };
@@ -21,8 +22,10 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     if (!/^\d{1,20}$/.test(res)) return Response.json({ ok: false, message: 'Which reservation?' }, { status: 400 });
     try { return answer(await reservationPayments(db(env) as unknown as SqlFn, env.ENCRYPTION_KEY, res)); } catch (e) { return crash(e); }
   }
-  const days = Math.min(365, Math.max(1, Number(q.get('days')) || 30));
-  try { return answer(await paymentsOverview(db(env) as unknown as SqlFn, env.ENCRYPTION_KEY, days)); }
+  const custom = q.has('from') ? periodOf(q.get('from'), q.get('to')) : null;
+  if (q.has('from') && !custom) return Response.json({ ok: false, message: 'Pick a start day on or before the end day (two years at most).' }, { status: 400 });
+  const period = custom ?? { days: Math.min(365, Math.max(1, Number(q.get('days')) || 30)) };
+  try { return answer(await paymentsOverview(db(env) as unknown as SqlFn, env.ENCRYPTION_KEY, period)); }
   catch (e) { return crash(e); }
 };
 

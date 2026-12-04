@@ -562,5 +562,11 @@ the extra charges, and show them in the guest's portal as pending payments."
   `guest_payment_actions` (migration 130: `reservation_id`, nullable `session_id`, kind `reminder`). **Check…** on an RC row:
   open Airbnb (the stay's page from the CRM, else /resolutions), **Confirm received** (`rcReceived` → `settleCharge`: case paid,
   Hostaway set up) or **Not received** (`rcNotThere`). Same table in Payments and on the CRM card.
+- **Period + filters (owner, 2026-12-03):** 7 / 30 / 90 days or **Custom** (from–to, New York days; `/api/payments?from=&to=`,
+  `periodOf`, ≤ 2 years). Filters: **kind** (`PAY_TYPES`, `typeOf` — lines' `item`, charges' `item`; 'checkin' charge → waiver/deposit
+  by label; Pending rows carry `types`) and **state** (`paymentState`: done / open / back; a hold past "hold ends" = done, shown
+  "Hold lapsed" — the DB row still says held, nothing refreshes lapsed holds). First strip sums the view (`collectedOf`: by kind, refunds
+  in proportion; card charges counted once via guest_payments, RC charges added). Pending / held / unpaid charges ignore the period.
+  `.sop-payments-1203.mjs` (SOP #47 next version) to run after deploy.
 - Open: portal extras still never write Hostaway (only the to-do) — owner said they should, except same day; not built yet.
   Migration 128 + `.sop-payments-1126.mjs` after deploy.

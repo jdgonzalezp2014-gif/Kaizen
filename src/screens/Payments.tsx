@@ -6,7 +6,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { getPayments, paymentAction } from '../api.ts';
 import { money2 } from '../lib/format.ts';
-import { chargesOf, share, tally, type ProtectionPick } from '../lib/payments-desk.ts';
+import { chargesOf, collectedOf, paymentState, PAY_TYPES, periodOf, share, tally, typeOf, type PayState, type PayType, type ProtectionPick } from '../lib/payments-desk.ts';
 import type { GuestPayment } from '../lib/guest-payments.ts';
 import { Hint } from '../components/Hint.tsx';
 import { Modal } from '../components/Modal.tsx';
@@ -33,7 +33,7 @@ function GuestLink({ name, reservationId }: { name: string | null; reservationId
 }
 
 export type DeskPayment = GuestPayment & { createdAt: string; followUps: { id: string; status: string; done: boolean }[]; hold: number; holdEndsOn: string | null; refundable: number };
-type Charge = { id: string; claim_id: string; reservation_id: string; unit_name: string | null; guest: string | null; label: string; amount: number;
+type Charge = { id: string; claim_id: string; reservation_id: string; unit_name: string | null; guest: string | null; label: string; item: string | null; amount: number;
   status: 'pending' | 'paid' | 'cancelled'; method: string; created_by: string; created_at: string; paid_at: string | null; cancelled_at: string | null; cancelled_by: string | null;
   /** The Airbnb request's own link, pasted by the team (131); null = the Resolution Center list. */ rc_url: string | null };
 type Action = { id: string; session_id: string; kind: 'refund' | 'release' | 'capture'; amount: number; reason: string | null; created_by: string; created_at: string;
@@ -41,45 +41,78 @@ type Action = { id: string; session_id: string; kind: 'refund' | 'release' | 'ca
 type Checkin = { reservationId: string; listingId: string | null; source: string; completedAt: string; pick: ProtectionPick; depositOn: boolean | null };
 type Listing = { id: string; name: string; deposit: number | null; picks: ProtectionPick[] };
 export type Pending = { key: string; reservationId: string; chargeId: string | null; guest: string | null; unit: string | null; what: string;
-  amount: number | null; method: 'rc' | 'card'; since: string; said: boolean; rcUrl?: string | null; claimId?: string | null; lastReminder: { at: string; by: string } | null; draft: string };
-export interface Overview { days: number; payments: DeskPayment[]; pending: Pending[]; charges: Charge[]; actions: Action[]; checkins: Checkin[]; listings: Listing[]; hostawayRead: boolean }
+  amount: number | null; method: 'rc' | 'card'; since: string; said: boolean; rcUrl?: string | null; claimId?: string | null; types?: PayType[]; lastReminder: { at: string; by: string } | null; draft: string };
+export interface Overview { days: number | null; payments: DeskPayment[]; pending: Pending[]; charges: Charge[]; actions: Action[]; checkins: Checkin[]; listings: Listing[]; hostawayRead: boolean }
 
 const STATE: Record<GuestPayment['status'], string> = { paid: '✓ Paid', held: '○ Held', refunded: '↺ Refunded', released: '○ Released' };
 const day = (iso: string | null) => iso ? iso.slice(0, 10) : '—';
+/** Today in New York, YYYY-MM-DD. */
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+const STATES: { key: PayState | 'all'; label: string }[] = [
+  { key: 'all', label: 'All' }, { key: 'done', label: '✓ Done' }, { key: 'open', label: '○ Not done' }, { key: 'back', label: '↺ Refunded / cancelled' }];
+const chargeState = (c: { status: string }): PayState => c.status === 'paid' ? 'done' : c.status === 'pending' ? 'open' : 'back';
 const who = (email: string | null) => email ? email.split('@')[0] : '—';
 
 export type Ask = { kind: 'refund' | 'release' | 'keep'; p: DeskPayment } | { kind: 'cancel-charge'; c: Charge };
 
 export function Payments({ canAct, stay }: { canAct: boolean; /** May open the Inbox: the guest's name opens the stay in a pop-up. */ stay?: StayPerms }) {
   const [popId, setPopId] = useState<string | null>(null);
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useState<number | null>(30);
+  const [from, setFrom] = useState(() => today().slice(0, 8) + '01');
+  const [to, setTo] = useState(today);
+  const [type, setType] = useState<PayType | ''>('');
+  const [state, setState] = useState<PayState | 'all'>('all');
+  const custom = days == null ? periodOf(from, to) : null;
+  const span = days != null ? `last ${days} days` : custom ? `${custom.from} to ${custom.to}` : 'this period';
   const [data, setData] = useState<Overview | null>(null);
   const [err, setErr] = useState('');
   const [tests, setTests] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [n, setN] = useState(0);
   useEffect(() => {
+    if (days == null && !custom) return;
     setData(null);
-    getPayments(days).then(r => { if (r.ok) { setData(r); setErr(''); } else setErr(r.message ?? 'Could not read the payments.'); }).catch(e => setErr(String(e)));
-  }, [days, n]);
+    getPayments(days != null ? { days } : custom!).then(r => { if (r.ok) { setData(r); setErr(''); } else setErr(r.message ?? 'Could not read the payments.'); }).catch(e => setErr(String(e)));
+  }, [days, custom?.from, custom?.to, n]);
 
   const v = useMemo(() => {
     if (!data) return null;
-    const pays = data.payments.filter(p => tests || p.livemode);
+    const now = today();
+    const hasType = (types: PayType[]) => !type || types.includes(type);
+    const inState = (s: PayState) => state === 'all' || state === s;
+    const lineTypes = (p: DeskPayment) => p.lines.map(l => typeOf(l.item, l.label));
+    const pays = data.payments.filter(p => (tests || p.livemode) && hasType(lineTypes(p)) && inState(paymentState(p, now)));
+    const charges = data.charges.filter(c => hasType([typeOf(c.item, c.label)]) && inState(chargeState(c)));
+    // Pending is owed now, whatever the period; a check-in bill names its kinds (an older server sends none: kept).
+    const pending = data.pending.filter(p => inState('open') && (!type || !p.types || p.types.includes(type)));
+    const bySession = new Map(data.payments.map(p => [p.id, p]));
     const t = tally(data.checkins.map(c => c.pick));
     const on = tally(data.checkins.filter(c => c.depositOn === true).map(c => c.pick));
     const off = tally(data.checkins.filter(c => c.depositOn === false).map(c => c.pick));
     const held = data.payments.filter(p => p.livemode && p.status === 'held');
     const refunds = data.actions.filter(a => a.kind === 'refund').reduce((s, a) => s + a.amount, 0);
-    const log = [
-      ...data.actions.map(a => ({ at: a.created_at, what: a.kind === 'refund' ? '↺ Refund' : a.kind === 'release' ? '○ Deposit released' : '✓ Deposit kept',
+    const log = !inState('back') ? [] : [
+      ...data.actions.filter(a => { const p = bySession.get(a.session_id); return !type || (p ? lineTypes(p).includes(type) : false); }).map(a => ({ at: a.created_at, what: a.kind === 'refund' ? '↺ Refund' : a.kind === 'release' ? '○ Deposit released' : '✓ Deposit kept',
         guest: a.guest, unit: a.unit_name, amount: a.amount, by: a.created_by, why: a.reason, test: a.livemode === false })),
-      ...data.charges.filter(c => c.status === 'cancelled').map(c => ({ at: c.cancelled_at ?? c.created_at, what: '✕ Charge cancelled',
+      ...data.charges.filter(c => c.status === 'cancelled' && hasType([typeOf(c.item, c.label)])).map(c => ({ at: c.cancelled_at ?? c.created_at, what: '✕ Charge cancelled',
         guest: c.guest, unit: c.unit_name, amount: c.amount, by: c.cancelled_by ?? '', why: c.label, test: false })),
     ].sort((a, b) => b.at.localeCompare(a.at));
     const withDeposit = data.listings.filter(l => (l.deposit ?? 0) > 0).length;
-    return { pays, t, on, off, held, refunds, log, withDeposit };
-  }, [data, tests]);
+    // The view's sums: a card charge the team made is paid through the portal too (guest_payments) — counted there once;
+    // an Airbnb RC charge only here. Held deposits are not money in yet.
+    const live = pays.filter(p => p.livemode);
+    const inRange = (iso: string) => !custom || (iso.slice(0, 10) >= custom.from && iso.slice(0, 10) <= custom.to);
+    const done = live.filter(p => paymentState(p, now) === 'done' && inRange(p.createdAt));
+    const rcPaid = charges.filter(c => c.status === 'paid' && c.method === 'rc');
+    const collected = done.reduce((s, p) => s + collectedOf(p, type || null), 0) + rcPaid.reduce((s, c) => s + c.amount, 0);
+    const openPays = live.filter(p => paymentState(p, now) === 'open');
+    const owed = pending.reduce((s, p) => s + (p.amount ?? 0), 0);
+    const back = log.filter(a => !a.test);
+    return { pays, charges, pending, t, on, off, held, refunds, log, withDeposit,
+      sum: { collected, doneN: done.length + rcPaid.length, openN: pending.length + openPays.length, owed,
+        heldN: openPays.filter(p => p.status === 'held').length, setupN: openPays.filter(p => p.status !== 'held').length,
+        back: back.reduce((s, a) => s + a.amount, 0), backN: back.length } };
+  }, [data, tests, type, state, custom?.from, custom?.to]);
 
   return (
     <StayOpen.Provider value={stay ? setPopId : null}>
@@ -90,16 +123,40 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
           Stripe and listed under Refunds &amp; cancellations with who did it and why.</Hint></h1>
         <span className="rb-spacer" />
         {[7, 30, 90].map(d => <button key={d} className={days === d ? 'chip active' : 'chip'} onClick={() => setDays(d)}>{d} days</button>)}
+        <button className={days == null ? 'chip active' : 'chip'} onClick={() => setDays(null)}>Custom</button>
+        {days == null && <>
+          <input type="date" className="date-in" aria-label="From" value={from} max={to} onChange={e => setFrom(e.target.value)} />
+          <span className="note">to</span>
+          <input type="date" className="date-in" aria-label="To" value={to} min={from} onChange={e => setTo(e.target.value)} />
+        </>}
       </div>
+      <div className="row-controls">
+        <select className="date-in" aria-label="Kind of charge" value={type} onChange={e => setType(e.target.value as PayType | '')}>
+          <option value="">All kinds</option>
+          {PAY_TYPES.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
+        </select>
+        {STATES.map(s => <button key={s.key} className={state === s.key ? 'chip active' : 'chip'} onClick={() => setState(s.key)}>{s.label}</button>)}
+        <Hint>The period picks what was paid, charged, refunded or checked in between those days (New York days, both included).
+          Pending, held deposits and charges not paid yet always show, whatever their date — they are still to do. The kind keeps the
+          payments with at least one line of that kind; the sums then count only those lines. Done = paid and set up in Hostaway (a
+          deposit released counts as done); Not done = owed, deposit still held, or the set-up to-do still open; Refunded / cancelled =
+          money given back or a charge called off.</Hint>
+      </div>
+      {days == null && !custom && <p className="banner error">Pick a start day on or before the end day (two years at most).</p>}
       {err && <p className="banner error">{err}</p>}
       {!data || !v ? (!err && <p className="note loading-dot">Reading</p>) : <>
+        <dl className="strip">
+          <div><dt>✓ Collected</dt><dd>{money2(v.sum.collected)}<small>{v.sum.doneN} done · {span}</small></dd></div>
+          <div><dt>○ Not done</dt><dd>{v.sum.openN}<small>{v.sum.owed > 0 ? `${money2(v.sum.owed)} owed · ` : ''}{v.sum.heldN} held · {v.sum.setupN} to set up</small></dd></div>
+          <div><dt>↺ Refunded / cancelled</dt><dd>{money2(v.sum.back)}<small>{v.sum.backN} {v.sum.backN === 1 ? 'action' : 'actions'}</small></dd></div>
+        </dl>
         <dl className="strip">
           <div><dt>Check-ins completed</dt><dd>{v.t.completed}<small>{data.checkins.filter(c => c.source === 'portal').length} online · {data.checkins.filter(c => c.source === 'team').length} by the team</small></dd></div>
           <div><dt>Damage waiver</dt><dd>{v.t.waiver}<small>{share(v.t.waiver, v.t.completed)} of check-ins</small></dd></div>
           <div><dt>Security deposit</dt><dd>{v.t.deposit}<small>{share(v.t.deposit, v.t.completed)} of check-ins</small></dd></div>
           {v.t.none > 0 && <div><dt>None</dt><dd>{v.t.none}<small>Airbnb, before 2026-11-26 (option removed)</small></dd></div>}
           <div><dt>Deposits held</dt><dd>{money2(v.held.reduce((s, p) => s + p.hold, 0))}<small>{v.held.length} on guests' cards</small></dd></div>
-          <div><dt>Refunded</dt><dd>{money2(v.refunds)}<small>from Kaizen, last {days} days</small></dd></div>
+          <div><dt>Refunded</dt><dd>{money2(v.refunds)}<small>from Kaizen, {span}</small></dd></div>
         </dl>
 
         <div className="card">
@@ -108,7 +165,7 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
             "I already paid" on Airbnb: check the Resolution Center and mark it received in its case. <b>Remind</b> opens a message to the
             guest with their check-in link — read it, change it if needed, and send; it goes through the stay's Hostaway conversation
             and shows in the CRM.</Hint></h2>
-          {!data.pending.length ? <p className="note">Nothing pending.</p> : <PendingTable rows={data.pending} canAct={canAct} onDone={() => setN(x => x + 1)} />}
+          {!v.pending.length ? <p className="note">Nothing pending{type || state !== 'all' ? ' with these filters' : ''}.</p> : <PendingTable rows={v.pending} canAct={canAct} onDone={() => setN(x => x + 1)} />}
         </div>
 
         <div className="card">
@@ -120,7 +177,7 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
             <span className="rb-spacer" />
             <label className="chip"><input type="checkbox" checked={tests} onChange={e => setTests(e.target.checked)} /> Show test</label>
           </div>
-          {!v.pays.length ? <p className="note">No payments in the last {days} days.</p> : (
+          {!v.pays.length ? <p className="note">No payments{type || state !== 'all' ? ' with these filters' : ''}, {span}.</p> : (
             <div className="table-wrap">
               <table className="money-table">
                 <thead><tr><th>Day</th><th>Guest</th><th>Unit</th><th>Items</th><th className="n">Amount</th><th>State</th><th>Set up</th>{canAct && <th />}</tr></thead>
@@ -129,7 +186,7 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
                     <td>{p.paidOn}</td><td><GuestLink name={p.guest} reservationId={p.reservationId} /></td><td>{p.unitName ?? '—'}</td>
                     <td>{p.lines.map(l => `${l.label}${l.hold ? ' (hold)' : ''}`).join(' · ')}</td>
                     <td className="n">{money2(p.amount)}{p.refunded > 0 && <small> −{money2(p.refunded)}</small>}</td>
-                    <td>{STATE[p.status]}{p.holdEndsOn && <small> · hold ends {p.holdEndsOn}</small>}{!p.livemode && <span className="g-pill"> Test</span>}</td>
+                    <td>{p.status === 'held' && p.holdEndsOn && p.holdEndsOn < today() ? '○ Hold lapsed' : STATE[p.status]}{p.holdEndsOn && <small> · hold ends {p.holdEndsOn}</small>}{!p.livemode && <span className="g-pill"> Test</span>}</td>
                     <td>{p.followUps.length ? p.followUps.map(t => <span key={t.id}>{t.done ? '✓' : '!'} #{t.id} {t.done ? 'done' : 'pending'} </span>) : '—'}</td>
                     {canAct && <td>
                       {p.status === 'held' && <><button className="chip" onClick={() => setAsk({ kind: 'release', p })}>Release</button>
@@ -142,13 +199,13 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
           )}
         </div>
 
-        {data.charges.length > 0 && <div className="card">
+        {v.charges.length > 0 && <div className="card">
           <h2>Team charges <Hint>Charges the team made from a case (a pay link or Airbnb's Resolution Center). Pending = not paid yet;
             Cancel closes the pay link. Once paid, Kaizen sets Hostaway up by itself. A paid card charge is refunded in Payments above.</Hint></h2>
           <div className="table-wrap">
             <table className="money-table">
               <thead><tr><th>Made</th><th>Guest</th><th>Unit</th><th>What</th><th>How</th><th className="n">Amount</th><th>State</th>{canAct && <th />}</tr></thead>
-              <tbody>{data.charges.map(c => (
+              <tbody>{v.charges.map(c => (
                 <tr key={c.id}>
                   <td>{day(c.created_at)}</td><td><GuestLink name={c.guest} reservationId={c.reservation_id} /></td><td>{c.unit_name ?? '—'}</td><td>{c.label}</td>
                   <td>{c.method === 'rc' ? <RcLink url={c.rc_url} /> : 'Card link'}</td><td className="n">{money2(c.amount)}</td>
@@ -160,9 +217,9 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
         </div>}
 
         <div className="card">
-          <h2>Refunds &amp; cancellations <Hint>Everything given back or called off from Kaizen in the last {days} days: refunds, deposits
+          <h2>Refunds &amp; cancellations <Hint>Everything given back or called off from Kaizen, {span}: refunds, deposits
             released or kept, team charges cancelled. A refund made in Stripe's own dashboard shows on the payment's amount, not here.</Hint></h2>
-          {!v.log.length ? <p className="note">Nothing refunded or cancelled in the last {days} days.</p> : (
+          {!v.log.length ? <p className="note">Nothing refunded or cancelled{type || state !== 'all' ? ' with these filters' : ''}, {span}.</p> : (
             <div className="table-wrap">
               <table className="money-table">
                 <thead><tr><th>When</th><th>What</th><th>Guest</th><th>Unit</th><th className="n">Amount</th><th>By</th><th>Why</th></tr></thead>
@@ -178,7 +235,7 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
           <div className="row-controls">
             <h2>Deposit by listing <Hint>Hostaway's own "Refundable damage deposit" for each active listing, read from Hostaway now.
               It is shared by every channel; on Airbnb it makes the deposit part of the booking. In the portal every guest picks the waiver
-              or the deposit either way. The check-in columns count the online check-ins completed in the last {days} days ("None" = Airbnb
+              or the deposit either way. The check-in columns count the online check-ins completed in the period ({span}) ("None" = Airbnb
               check-ins before the option was removed on 2026-11-26).</Hint></h2>
             <span className="rb-spacer" />
             <span className="note">{data.hostawayRead ? `${v.withDeposit} on · ${data.listings.length - v.withDeposit} off` : '! Hostaway could not be read'}</span>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captureFor, chargesOf, holdEndsOn, holdOf, pickOf, refundable, reminderText, share, tally } from './payments-desk.ts';
+import { captureFor, chargesOf, collectedOf, holdEndsOn, holdOf, nextDay, paymentState, periodOf, pickOf, refundable, reminderText, share, tally, typeOf } from './payments-desk.ts';
 
 test('reminder: card link, or the Airbnb request first', () => {
   assert.equal(reminderText({ first: 'Ravi', unit: 'P2-4304', what: 'damage waiver', amount: 60, method: 'rc', link: 'https://x/guest/1.a' }),
@@ -39,4 +39,44 @@ test('protection picks', () => {
   assert.deepEqual(t, { completed: 5, waiver: 1, deposit: 1, none: 2, unknown: 1 });
   assert.equal(share(1, 4), '25%');
   assert.equal(share(1, 0), '—');
+});
+
+test('kind of a line or charge', () => {
+  assert.equal(typeOf('waiver'), 'waiver');
+  assert.equal(typeOf('checkin', 'Online check-in: Security deposit'), 'deposit');
+  assert.equal(typeOf('checkin', 'Online check-in: Damage waiver'), 'waiver');
+  assert.equal(typeOf('extra-nights', 'Extra nights · 1 night'), 'extra-nights');
+  assert.equal(typeOf('hot-tub'), 'other');
+  assert.equal(typeOf(null), 'other');
+});
+
+test('state of a payment', () => {
+  assert.equal(paymentState({ status: 'paid', followUps: [] }), 'done');
+  assert.equal(paymentState({ status: 'paid', followUps: [{ done: false }] }), 'open');
+  assert.equal(paymentState({ status: 'held', followUps: [] }), 'open');
+  assert.equal(paymentState({ status: 'released', followUps: [{ done: true }] }), 'done');
+  assert.equal(paymentState({ status: 'refunded', followUps: [] }), 'back');
+  assert.equal(paymentState({ status: 'held', followUps: [], holdEndsOn: '2026-12-01' }, '2026-12-03'), 'done');
+  assert.equal(paymentState({ status: 'held', followUps: [], holdEndsOn: '2026-12-05' }, '2026-12-03'), 'open');
+});
+
+test('what a payment brought in, all or by kind', () => {
+  const lines = [{ item: 'waiver', label: 'Damage waiver', amount: 55 }, { item: 'pet', label: 'Pet fee', amount: 100 }];
+  assert.equal(collectedOf({ status: 'paid', amount: 155, refunded: 0, lines }), 155);
+  assert.equal(collectedOf({ status: 'paid', amount: 155, refunded: 0, lines }, 'pet'), 100);
+  assert.equal(collectedOf({ status: 'paid', amount: 155, refunded: 31, lines }, 'pet'), 80);
+  assert.equal(collectedOf({ status: 'refunded', amount: 155, refunded: 155, lines }), 0);
+  const dep = [{ item: 'deposit', label: 'Security deposit', amount: 350, hold: true }, { item: 'early-checkin', label: 'Early check-in', amount: 40 }];
+  assert.equal(collectedOf({ status: 'held', amount: 390, refunded: 0, lines: dep }), 0);
+  assert.equal(collectedOf({ status: 'released', amount: 40, refunded: 0, lines: dep }), 40);
+  assert.equal(collectedOf({ status: 'released', amount: 40, refunded: 0, lines: dep }, 'deposit'), 0);
+  assert.equal(collectedOf({ status: 'paid', amount: 140, refunded: 0, lines: dep }, 'deposit'), 100);
+});
+
+test('a custom period', () => {
+  assert.deepEqual(periodOf('2026-11-01', '2026-11-30'), { from: '2026-11-01', to: '2026-11-30' });
+  assert.equal(periodOf('2026-11-30', '2026-11-01'), null);
+  assert.equal(periodOf('2026-11-01', 'x'), null);
+  assert.equal(periodOf('2022-01-01', '2026-11-01'), null);
+  assert.equal(nextDay('2026-12-31'), '2027-01-01');
 });

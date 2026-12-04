@@ -314,8 +314,9 @@ export interface ClaimMoney {
 export const getGuestPayments = (from: string, to: string) =>
   call<{ ok: true; payments: import('./lib/guest-payments.ts').GuestPayment[] } | { ok: false; message?: string }>(`/api/guest-payments?from=${from}&to=${to}`);
 export type PaymentsOverview = import('./screens/Payments.tsx').Overview;
-export const getPayments = (days: number) =>
-  call<({ ok: true } & PaymentsOverview) | { ok: false; message?: string }>(`/api/payments?days=${days}`);
+/** Last N days, or a custom period of days (both included). */
+export const getPayments = (period: { days: number } | { from: string; to: string }) =>
+  call<({ ok: true } & PaymentsOverview) | { ok: false; message?: string }>(`/api/payments?${'days' in period ? `days=${period.days}` : `from=${period.from}&to=${period.to}`}`);
 export const getStayPayments = (reservationId: string) =>
   call<{ ok: true; payments: import('./screens/Payments.tsx').DeskPayment[]; pending: import('./screens/Payments.tsx').Pending[] } | { ok: false; message?: string }>(`/api/payments?reservation=${encodeURIComponent(reservationId)}`);
 export const paymentAction = (body: { action: 'refund' | 'release' | 'keep' | 'cancel-charge' | 'remind' | 'rc-received' | 'rc-not-there' | 'rc-link' | 'dismiss'; id?: string; amount?: number; reason?: string;

@@ -1,7 +1,7 @@
 /**
  * Guest Services → Payments (owner, 2026-11-26; screen src/screens/Payments.tsx, rules src/lib/payments-desk.ts).
  *
- *  GET  /api/payments?days=N  — the portal's payments with their set-up to-dos, the team's upsell charges, the log of
+ *  GET  /api/payments?days=N  (or ?from=YYYY-MM-DD&to=YYYY-MM-DD, New York days — owner 2026-12-03) — the portal's payments with their set-up to-dos, the team's upsell charges, the log of
  *                               refunds / released / kept deposits / cancelled charges, the check-ins' protection picks,
  *                               and each active listing's refundable deposit as Hostaway has it now.
  *  POST /api/payments         — { action: 'refund', id, amount, reason } · { action: 'release', id, reason }
@@ -28,7 +28,8 @@ import { deliver, portalFor } from './guest-outbox.ts';
 import type { Env } from './db.ts';
 import { SAID_PAID } from '../../src/lib/upsell-charge.ts';
 import { MAX_BODY } from '../../src/lib/inbox.ts';
-import { captureFor, chargesOf, holdEndsOn, holdOf, pickOf, refundable, reminderText } from '../../src/lib/payments-desk.ts';
+import { captureFor, chargesOf, holdEndsOn, holdOf, nextDay, pickOf, refundable, reminderText, typeOf, type PayType } from '../../src/lib/payments-desk.ts';
+import { nyToUtc } from '../../src/lib/hostaway-tasks.ts';
 import type { GuestPayment, PaidLine } from '../../src/lib/guest-payments.ts';
 
 const fail = (message: string, status = 400) => ({ ok: false as const, message, status });
@@ -38,27 +39,32 @@ type PayRow = { session_id: string; payment_intent: string | null; livemode: boo
   unit_name: string | null; guest: string | null; lines: PaidLine[]; amount: number; fee: number | null; refunded: number;
   status: GuestPayment['status']; paid_on: string; created_at: string; claim_id: string | null };
 
-export async function paymentsOverview(sql: SqlFn, ek: string, days: number) {
-  const since = new Date(Date.now() - days * 86400_000).toISOString();
+/** Last N days, or a custom period of New York days (both included). */
+export type Period = { days: number } | { from: string; to: string };
+
+export async function paymentsOverview(sql: SqlFn, ek: string, period: Period) {
+  const since = 'days' in period ? new Date(Date.now() - period.days * 86400_000).toISOString() : `${nyToUtc(period.from)}+00`;
+  const until = 'days' in period ? new Date(Date.now() + 86400_000).toISOString() : `${nyToUtc(nextDay(period.to))}+00`;
+  const days = 'days' in period ? period.days : null;
   const [pays, todos, charges, actions, flows, units] = await Promise.all([
     sql`SELECT session_id, payment_intent, livemode, reservation_id, unit_id, unit_name, guest, lines, amount::float8 AS amount, fee::float8 AS fee,
                refunded::float8 AS refunded, status, paid_on::text AS paid_on, created_at::text AS created_at, claim_id::text AS claim_id
-          FROM guest_payments WHERE account_id = 1 AND (created_at >= ${since} OR status = 'held') ORDER BY created_at DESC LIMIT 500` as Promise<PayRow[]>,
+          FROM guest_payments WHERE account_id = 1 AND ((created_at >= ${since} AND created_at < ${until}) OR status = 'held') ORDER BY created_at DESC LIMIT 500` as Promise<PayRow[]>,
     // The set-up to-do of an extra paid in the portal names its Stripe session (guest-pay.ts extraTodo).
-    sql`SELECT id::text AS id, status, description FROM todos WHERE account_id = 1 AND created_by = 'Guest portal' AND created_at >= ${since}::timestamptz - interval '1 day'` as Promise<TodoRow[]>,
-    sql`SELECT id::text AS id, claim_id::text AS claim_id, reservation_id, unit_name, guest, label, amount::float8 AS amount, status, method,
+    sql`SELECT id::text AS id, status, description FROM todos WHERE account_id = 1 AND created_by = 'Guest portal' AND created_at >= ${since}::timestamptz - interval '1 day' AND created_at < ${until}::timestamptz + interval '30 days'` as Promise<TodoRow[]>,
+    sql`SELECT id::text AS id, claim_id::text AS claim_id, reservation_id, unit_name, guest, label, item, amount::float8 AS amount, status, method,
                created_by, created_at::text AS created_at, paid_at::text AS paid_at, cancelled_at::text AS cancelled_at, cancelled_by,
                to_jsonb(upsell_charges)->>'rc_url' AS rc_url
-          FROM upsell_charges WHERE account_id = 1 AND (created_at >= ${since} OR status = 'pending') ORDER BY created_at DESC LIMIT 300` as Promise<Record<string, unknown>[]>,
+          FROM upsell_charges WHERE account_id = 1 AND ((created_at >= ${since} AND created_at < ${until}) OR status = 'pending') ORDER BY created_at DESC LIMIT 300` as Promise<Record<string, unknown>[]>,
     (sql`SELECT a.id::text AS id, a.session_id, a.kind, a.amount::float8 AS amount, a.reason, a.created_by, a.created_at::text AS created_at,
                p.guest, p.unit_name, p.livemode
           FROM guest_payment_actions a LEFT JOIN guest_payments p ON p.account_id = a.account_id AND p.session_id = a.session_id
-         WHERE a.account_id = 1 AND a.kind NOT IN ('reminder', 'dismiss') AND a.created_at >= ${since} ORDER BY a.created_at DESC LIMIT 300` as Promise<Record<string, unknown>[]>)
+         WHERE a.account_id = 1 AND a.kind NOT IN ('reminder', 'dismiss') AND a.created_at >= ${since} AND a.created_at < ${until} ORDER BY a.created_at DESC LIMIT 300` as Promise<Record<string, unknown>[]>)
       // Without migration 128 there is no log yet: the rest of the screen still answers.
       .catch(() => [] as Record<string, unknown>[]),
     sql`SELECT c.reservation_id, c.listing_id, c.source, c.completed_at::text AS completed_at, f.flow->>'protection' AS protection
           FROM guest_checkins c LEFT JOIN guest_flows f ON f.account_id = c.account_id AND f.reservation_id = c.reservation_id
-         WHERE c.account_id = 1 AND c.completed_at >= ${since}` as Promise<{ reservation_id: string; listing_id: string | null; source: string; completed_at: string; protection: string | null }[]>,
+         WHERE c.account_id = 1 AND c.completed_at >= ${since} AND c.completed_at < ${until}` as Promise<{ reservation_id: string; listing_id: string | null; source: string; completed_at: string; protection: string | null }[]>,
     sql`SELECT id::text AS id, name FROM units WHERE account_id = 1 AND active ORDER BY name` as Promise<{ id: string; name: string }[]>,
   ]);
 
@@ -108,7 +114,7 @@ export async function reservationPayments(sql: SqlFn, encryptionKey: string, res
 
 export interface Pending {
   key: string; reservationId: string; chargeId: string | null; guest: string | null; unit: string | null; what: string; amount: number | null;
-  method: 'rc' | 'card'; since: string; said: boolean; rcUrl: string | null; claimId: string | null; lastReminder: { at: string; by: string } | null; draft: string;
+  method: 'rc' | 'card'; since: string; said: boolean; rcUrl: string | null; claimId: string | null; /** The kinds it owes (the filter). */ types: PayType[]; lastReminder: { at: string; by: string } | null; draft: string;
 }
 
 const PICK_WORD: Record<string, string> = { waiver: 'damage waiver', deposit: 'security deposit' };
@@ -155,7 +161,7 @@ async function pendingFor(sql: SqlFn, ek: string, reservationId: string | null):
     const method = c.method === 'rc' ? 'rc' : 'card';
     const link = await portalFor(sql, ek, c.reservation_id).catch(() => null);
     out.push({ key: `c${c.id}`, reservationId: c.reservation_id, chargeId: c.id, guest: c.guest, unit: c.unit_name, what, amount: Number(c.amount), method,
-      since: c.created_at, said: c.said, rcUrl: c.rc_url, claimId: c.claim_id, lastReminder: last.get(c.reservation_id) ?? null,
+      since: c.created_at, said: c.said, rcUrl: c.rc_url, claimId: c.claim_id, types: [typeOf(c.item, c.label)], lastReminder: last.get(c.reservation_id) ?? null,
       draft: reminderText({ first: first(c.guest), unit: c.unit_name, what, amount: Number(c.amount), method, link }) });
   }
   for (const f of flows) {
@@ -164,7 +170,8 @@ async function pendingFor(sql: SqlFn, ek: string, reservationId: string | null):
     const what = [f.protection ? PICK_WORD[f.protection] : null, extras ? `${extras} extra${extras === 1 ? '' : 's'}` : null].filter(Boolean).join(' and ') || 'online check-in payment';
     const link = await portalFor(sql, ek, f.reservation_id).catch(() => null);
     out.push({ key: `f${f.reservation_id}`, reservationId: f.reservation_id, chargeId: null, guest: f.guest, unit: f.unit, what, amount: null, method: 'card',
-      since: f.updated_at, said: false, rcUrl: null, claimId: null, lastReminder: last.get(f.reservation_id) ?? null,
+      since: f.updated_at, said: false, rcUrl: null, claimId: null,
+      types: [...new Set([...(f.protection === 'waiver' || f.protection === 'deposit' ? [f.protection] : []), ...Object.keys(f.extras ?? {}).map(k => typeOf(k))])] as PayType[], lastReminder: last.get(f.reservation_id) ?? null,
       draft: reminderText({ first: first(f.guest), unit: f.unit, what, amount: null, method: 'card', link }) });
   }
   return out.sort((a, b) => b.since.localeCompare(a.since));
