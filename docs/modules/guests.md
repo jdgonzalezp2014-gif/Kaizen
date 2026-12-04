@@ -567,6 +567,10 @@ the extra charges, and show them in the guest's portal as pending payments."
   by label; Pending rows carry `types`) and **state** (`paymentState`: done / open / back; a hold past "hold ends" = done, shown
   "Hold lapsed" — the DB row still says held, nothing refreshes lapsed holds). First strip sums the view (`collectedOf`: by kind, refunds
   in proportion; card charges counted once via guest_payments, RC charges added). Pending / held / unpaid charges ignore the period.
+  **Same day, round 2:** kinds and states are multi-pick chips (empty = all, ✕ Clear); the page is **tabs** — Payments · Pending ·
+  Team charges · Refunds & cancellations · By listing. **By listing = earnings** per listing and kind (same money as Collected:
+  `collectedOf` per kind on done payments + paid RC charges), payments and check-ins counts; the Hostaway deposit table is folded
+  (`<details>`) under it — owner: deposits matter less, earnings more. One strip (Collected · Not done · Refunded · Check-ins).
   `.sop-payments-1203.mjs` (SOP #47 next version) to run after deploy.
 - Open: portal extras still never write Hostaway (only the to-do) — owner said they should, except same day; not built yet.
   Migration 128 + `.sop-payments-1126.mjs` after deploy.
