@@ -59,6 +59,10 @@ export interface GuestStay {
   prices?: Partial<Record<UpsellKind, number>>;
   /** Extras the unit does not offer (Repository "Guest services" = No) — never shown. */
   notOffered?: UpsellKind[];
+  /** The pet fee is already paid (card, Resolution Center) — the check-in bill leaves it out. Set by the server. */
+  petPaid?: boolean;
+  /** A pet is settled or declared in the check-in: the Pet extra is not offered again. Set by the server. */
+  petSettled?: boolean;
 }
 
 /**
@@ -121,7 +125,7 @@ export function notOfferedFrom(vals: Record<string, unknown> | null | undefined)
   return (Object.keys(SVC_KEY) as UpsellKind[]).filter(k => /^no$/i.test(String(vals?.[SVC_KEY[k]] ?? '').trim()));
 }
 /** The extras this stay's unit offers (the catalog minus the Repository's "No"); covered parking only where the record prices it. */
-export const offered = (s: Pick<GuestStay, 'notOffered' | 'prices'>) => UPSELLS.filter(u => !s.notOffered?.includes(u.kind) && (u.kind !== 'parking' || s.prices?.parking != null));
+export const offered = (s: Pick<GuestStay, 'notOffered' | 'prices'> & { petSettled?: boolean }) => UPSELLS.filter(u => !s.notOffered?.includes(u.kind) && (u.kind !== 'parking' || s.prices?.parking != null) && (u.kind !== 'pet' || !s.petSettled));
 
 /**
  * The price a card shows and quotes: the house's, else the catalog placeholder. A pet is priced per pet from the house

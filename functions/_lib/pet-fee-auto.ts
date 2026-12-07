@@ -54,12 +54,14 @@ export async function petFeesDue(sql: SqlFn, stays: PetStay[]): Promise<{ stay: 
   if (!cand.length) return [];
   const ids = cand.map(s => s.id);
   // Any Pet fee case at all (whatever its state, even dismissed or deleted: a person decided) — and any pet paid by card.
-  const [cases, paid] = await Promise.all([
+  const [cases, paid, inCheckin] = await Promise.all([
     sql`SELECT DISTINCT reservation_id FROM claims WHERE account_id = 1 AND category = 'Pet fee' AND reservation_id = ANY(${ids})` as unknown as Promise<{ reservation_id: string }[]>,
     sql`SELECT reservation_id FROM guest_payments WHERE account_id = 1 AND status IN ('paid', 'held') AND reservation_id = ANY(${ids}) AND lines::text LIKE '%"pet"%'
         UNION SELECT reservation_id FROM upsell_charges WHERE account_id = 1 AND item = 'pet' AND status IN ('pending', 'paid') AND reservation_id = ANY(${ids})` as unknown as Promise<{ reservation_id: string }[]>,
+    // …or a check-in Resolution Center request that already carries the pet fee (guest-rc.ts).
+    sql`SELECT reservation_id FROM upsell_charges WHERE account_id = 1 AND item = 'checkin' AND status IN ('pending', 'paid') AND label LIKE '%Pet fee%' AND reservation_id = ANY(${ids})` as unknown as Promise<{ reservation_id: string }[]>,
   ]);
-  const skip = new Set([...cases, ...paid].map(r => r.reservation_id));
+  const skip = new Set([...cases, ...paid, ...inCheckin].map(r => r.reservation_id));
   return cand.filter(s => !skip.has(s.id)).map(s => ({ stay: s, amount: petFee(s.nights, s.pets)! }));
 }
 
@@ -107,6 +109,10 @@ export async function sweepPetFees(sql: SqlFn, ek: string, opts: { force?: boole
       result.repriced.push(c.reservation_id);
     }
 
+    // What the guest declared in the online check-in beats Hostaway's count (guests rarely book the pet): see guest_flows.flow.party.
+    const declared = await sql`SELECT reservation_id, (flow->'party'->>'pets')::int AS pets FROM guest_flows
+                               WHERE account_id = 1 AND flow->'party'->>'pets' IS NOT NULL AND (flow->>'details')::boolean` as unknown as { reservation_id: string; pets: number }[];
+    for (const d of declared) { const s = stays.find(x => x.id === d.reservation_id); if (s) s.pets = d.pets; }
     const due = await petFeesDue(sql, stays);
     for (const d of due.slice(0, MAX_NEW)) { await openPetFee(sql, ek, d.stay, d.amount, { notify: true }); result.opened.push(d.stay.id); }
     result.more = Math.max(0, due.length - MAX_NEW);

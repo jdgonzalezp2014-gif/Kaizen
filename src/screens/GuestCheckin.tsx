@@ -14,9 +14,9 @@ import { loadStripe, type EmbeddedCheckout } from '../components/stripe-js.ts';
 import { Icon } from '../components/Icon.tsx';
 import { Hint } from '../components/Hint.tsx';
 import { money2 } from '../lib/format.ts';
-import { AIRBNB_RESOLUTION } from '../lib/upsell-charge.ts';
-import { UPSELLS, APPROVAL_NOTE, needsApproval, quote, timeOptions, type GuestStay, type UpsellKind } from '../lib/guest-portal.ts';
-import { FLOW_KEY, VS_KEY, arrivalTimes, bill, channelCovers, cleanEmail, cleanPhone, flowExtras, nextStep, progress, rulesList, steps, SAMPLE_RULES,
+import { AIRBNB_RESOLUTION, petFee } from '../lib/upsell-charge.ts';
+import { UPSELLS, APPROVAL_NOTE, needsApproval, nights, quote, timeOptions, type GuestStay, type UpsellKind } from '../lib/guest-portal.ts';
+import { FLOW_KEY, VS_KEY, PARTY_MAX, arrivalTimes, bill, channelCovers, cleanEmail, cleanPhone, flowExtras, nextStep, partyOf, progress, rulesList, steps, SAMPLE_RULES,
   type Arrival, type BillLine, type Flow, type Protection, type Step, type StepKey } from '../lib/guest-checkin.ts';
 
 const STEP_ICON: Record<StepKey, string> = { details: 'user', identity: 'idcard', protection: 'shield', rules: 'book', extras: 'sparkles', pay: 'card' };
@@ -139,22 +139,33 @@ function Details({ stay, flow, save }: S) {
   const okPhone = cleanPhone(phone);
   const [email, setEmail] = useState(flow.email ?? g?.email ?? '');
   const okEmail = cleanEmail(email);
-  const party = g ? [[g.adults, 'adult'], [g.children, 'child'], [g.infants, 'infant']].filter(([n]) => (n as number) > 0)
-    .map(([n, w]) => `${n} ${w}${n === 1 ? '' : w === 'child' ? 'ren' : 's'}`).join(' · ') : `${stay.guests} guests`;
+  // Who is coming (owner, 2026-12-06): the booking's numbers to start from; the guest corrects them. Pets are charged in the bill.
+  const [party, setParty] = useState(() => partyOf(flow, stay));
+  const cap = stay.maxGuests && stay.maxGuests > 0 ? stay.maxGuests : PARTY_MAX.people;
+  const petsOk = !stay.notOffered?.includes('pet');
+  const petCost = party.pets > 0 && !stay.petPaid ? petFee(nights(stay), party.pets) : null;
   return <>
     <section className="card ci-card">
       <div className="ci-from"><span className="ci-eyebrow">From your booking</span>
         <Hint>These come from your reservation. Something wrong? Tap "Request a change" — someone from our team contacts you and fixes it.</Hint></div>
       <p className="ci-name">{g?.name ?? stay.guestFirst}</p>
-      <dl className="ci-dl">
-        <dt><Icon n="users" /></dt><dd>{party}{stay.maxGuests ? <span className="note"> · up to {stay.maxGuests}</span> : null}</dd>
-      </dl>
       {asked ? <p className="ci-ok"><Icon n="check" /> Sent — our team will contact you.</p>
         : fix ? <div className="ci-fix">
             <textarea value={ask} onChange={e => setAsk(e.target.value)} rows={2} placeholder="What should we fix?" aria-label="What should we fix?" />
             <button className="chip active" disabled={!ask.trim()} onClick={() => setAsked(true)}>Send</button>
           </div>
         : <button className="chip ci-fix-go" onClick={() => setFix(true)}>Request a change</button>}
+    </section>
+    <section className="card ci-card ci-party">
+      <div className="ci-from"><span className="ci-q">Who is coming</span>
+        <Hint>Tell us who will really stay, so we are ready for you. Pets are welcome within the house rules — the pet fee is added to your payment.</Hint></div>
+      <PartyStep label="Adults" sub="13 and over" value={party.adults} min={1} max={Math.max(1, cap - party.children)} set={v => setParty({ ...party, adults: v })} />
+      <PartyStep label="Children" sub="2 to 12" value={party.children} max={Math.max(0, cap - party.adults)} set={v => setParty({ ...party, children: v })} />
+      <PartyStep label="Infants" sub="under 2" value={party.infants} max={PARTY_MAX.infants} set={v => setParty({ ...party, infants: v })} />
+      {petsOk && <PartyStep label="Pets" icon="paw" sub="dogs and cats, up to 50 lb" value={party.pets} max={PARTY_MAX.pets} set={v => setParty({ ...party, pets: v })} />}
+      {stay.maxGuests ? <p className="note">Up to {stay.maxGuests} guests (not counting infants).</p> : null}
+      {party.pets > 0 && (stay.petPaid ? <p className="ci-ok"><Icon n="check" /> Pet fee already paid.</p>
+        : petCost != null ? <p className="note"><Icon n="paw" /> Pet fee {usd(petCost)} — once per stay, added to your payment.</p> : null)}
     </section>
     <section className="card ci-card ci-phone">
       <span className="ci-q">Contact</span>
@@ -169,8 +180,20 @@ function Details({ stay, flow, save }: S) {
       <TimeStrip times={times} value={arr} set={setArr} />
     </section>
     {/* The real link turns `changeAsk` into a task for the team (open item); the demo only shows it was sent. */}
-    <button className="g-cta" disabled={!okPhone || !okEmail} onClick={() => save({ ...flow, details: true, arrival: arr, phone: okPhone, email: okEmail, changeAsk: asked ? ask.trim() : null })}>Confirm</button>
+    <button className="g-cta" disabled={!okPhone || !okEmail} onClick={() => save({ ...flow, details: true, party: { ...party, pets: petsOk ? party.pets : 0 }, arrival: arr, phone: okPhone, email: okEmail, changeAsk: asked ? ask.trim() : null })}>Confirm</button>
   </>;
+}
+
+/** One row of the party: a label and a − n + stepper (the portal's own `g-step` look). */
+function PartyStep({ label, sub, icon, value, set, min = 0, max }: { label: string; sub: string; icon?: string; value: number; set: (v: number) => void; min?: number; max: number }) {
+  return <div className="g-step">
+    <span>{icon ? <Icon n={icon} /> : null} {label} <span className="note">· {sub}</span></span>
+    <span className="g-step-ctl">
+      <button className="chip" disabled={value <= min} onClick={() => set(value - 1)} aria-label={`Fewer — ${label}`}>−</button>
+      <b aria-live="polite">{value}</b>
+      <button className="chip" disabled={value >= max} onClick={() => set(value + 1)} aria-label={`More — ${label}`}>+</button>
+    </span>
+  </div>;
 }
 
 /** Slide to pick (owner, 2026-11-16: "choose the time by sliding"): a strip of times, the picked one centred. */

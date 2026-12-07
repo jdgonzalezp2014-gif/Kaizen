@@ -22,7 +22,7 @@ import { fireStay } from './guest-outbox.ts';
 import { mirrorTodos } from './inventory.ts';
 import { todayIn } from '../../src/lib/dates.ts';
 import { SAID_PAID } from '../../src/lib/upsell-charge.ts';
-import { doneFlow, doorCodeFor, entry, protectionFor, steps, type Flow } from '../../src/lib/guest-checkin.ts';
+import { doneFlow, doorCodeFor, entry, partyOf, protectionFor, steps, type Flow } from '../../src/lib/guest-checkin.ts';
 import { nights, type GuestStay } from '../../src/lib/guest-portal.ts';
 import { cleanFlow, isLive, lockedStay, stayFrom, testReservation } from '../../src/lib/guest-stay.ts';
 
@@ -50,9 +50,14 @@ export async function loadStay(sql: SqlFn, env: Env, id: string, now = new Date(
   const listingId = String(r.listingMapId ?? '');
   const house = listingId ? await guestHouse(sql, listingId, env.ENCRYPTION_KEY, { arrival: str(r.arrivalDate), departure: str(r.departureDate) }) : null;
   if (!house) return 'This home is not set up for online check-in yet — message us and we will help.';
-  const [rows, checkins] = await Promise.all([
+  const [rows, checkins, petDone] = await Promise.all([
     sql`SELECT flow, identity_ok, paid_ok, paid_total::text, pay_session, change_todo FROM guest_flows WHERE account_id = 1 AND reservation_id = ${id}` as Promise<FlowRow[]>,
     sql`SELECT source FROM guest_checkins WHERE account_id = 1 AND reservation_id = ${id}`.catch(() => []) as Promise<{ source: string }[]>,
+    // The pet fee already settled (card, or the Resolution Center received): the check-in bill leaves it out (owner, 2026-12-06).
+    (sql`SELECT 1 AS x FROM guest_payments WHERE account_id = 1 AND reservation_id = ${id} AND livemode AND status IN ('paid', 'held') AND lines::text LIKE '%"pet"%'
+         UNION ALL SELECT 1 FROM upsell_charges WHERE account_id = 1 AND reservation_id = ${id} AND item = 'pet' AND status = 'paid'
+         UNION ALL SELECT 1 FROM claims WHERE account_id = 1 AND reservation_id = ${id} AND category = 'Pet fee' AND received_on IS NOT NULL AND deleted_at IS NULL
+         LIMIT 1` as Promise<unknown[]>).catch(() => []),
   ]);
   let row = rows[0] ?? null;
   // The payment reported by Stripe's webhook while the page was closed (guest_payments is written either way).
@@ -79,12 +84,15 @@ export async function loadStay(sql: SqlFn, env: Env, id: string, now = new Date(
   }
   const checkedIn = checkins.length > 0;
   const doorCode = doorCodeFor(house.lockType, house.guestCode, str(r.doorCode));
-  const stay = stayFrom(r, house, { checkedIn, doorCode });
-  if (!stay) return 'This reservation has no dates yet — message us and we will help.';
+  const stay0 = stayFrom(r, house, { checkedIn, doorCode });
+  if (!stay0) return 'This reservation has no dates yet — message us and we will help.';
+  const stay = { ...stay0, petPaid: petDone.length > 0 };
   // A stay the team marked as checked in (the Inbox) is done: nothing is asked again.
   const marked = checkins.some(c => c.source === 'team');
   const flow = marked ? { ...doneFlow(), protection: cleanFlow(row?.flow, { identity: true, paid: true }).protection ?? 'waiver' }
     : { ...cleanFlow(row?.flow, { identity: !!row?.identity_ok, paid: !!row?.paid_ok || !!rc?.said, paidTotal: row?.paid_total ? Number(row.paid_total) : rc?.said ? rc.amount : null }), rc };
+  // A pet declared in the check-in is on the bill: the Pet extra is not offered again.
+  stay.petSettled = stay.petPaid || (flow.details && !!flow.party && partyOf(flow, stay).pets > 0);
   const prot = protectionFor(stay.unitType ?? 'house', stay.protection ?? {}, nights(stay));
   const e = entry(flow, stay, prot, now);
   const stepsDone = e.open || e.why === 'release';
@@ -138,6 +146,18 @@ export async function stayPost(sql: SqlFn, env: Env, request: Request, defer?: (
       await sql`UPDATE guest_flows SET change_todo = ${t.id} WHERE account_id = 1 AND reservation_id = ${id}`;
       const job = mirrorTodos(sql, env.ENCRYPTION_KEY, [t.id], 'Guest portal').catch(() => {});
       if (defer) defer(job); else await job;
+    }
+  }
+  // More people than the booking says (owner, 2026-12-06: the profile of who comes): one to-do per count, for the team to settle with the guest.
+  if (f.details && f.party) {
+    const g = before.stay.guest, booked = g ? g.adults + g.children : before.stay.guests, total = f.party.adults + f.party.children;
+    const title = `Guest will bring ${total} guests, the booking has ${booked}`;
+    if (total > booked && !(await sql`SELECT 1 AS x FROM todos WHERE account_id = 1 AND reservation_id = ${id} AND title = ${title} LIMIT 1`).length) {
+      const [t] = await sql`INSERT INTO todos (account_id, title, description, unit_ids, created_by, kind, status, priority, due_on, reservation_id, reservation_label)
+                            VALUES (1, ${title}, ${`From the online check-in (guest portal): the guest confirmed ${f.party.adults} adults, ${f.party.children} children, ${f.party.infants} infants, ${f.party.pets} pets.\nThe booking has ${booked}. Confirm with the guest — the booking may need the right guest count.\n\n${before.label}`},
+                                    ${before.listingId ? [before.listingId] : []}, 'Guest portal', 'task', 'pending', 'medium', ${todayIn('America/New_York')}::date, ${id}, ${before.label})
+                            RETURNING id::text AS id` as { id: string }[];
+      if (t) { const job = mirrorTodos(sql, env.ENCRYPTION_KEY, [t.id], 'Guest portal').catch(() => {}); if (defer) defer(job); else await job; }
     }
   }
   const l = await loadStay(sql, env, id, new Date(), defer);

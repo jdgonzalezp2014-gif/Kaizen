@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bill, doorCodeFor, entry, portalFrom, newFlow, doneFlow, nextStep, progress, protectionFor, rulesList, steps, IDENTITY_STEP_ON, flowExtras, arrivalTimes, LATE_ARRIVAL, type Flow } from './guest-checkin.ts';
+import { bill, doorCodeFor, entry, portalFrom, newFlow, doneFlow, nextStep, progress, protectionFor, rulesList, steps, IDENTITY_STEP_ON, flowExtras, arrivalTimes, LATE_ARRIVAL, partyOf, PARTY_MAX, type Flow } from './guest-checkin.ts';
 import type { GuestStay } from './guest-portal.ts';
 
 const stay = (o: Partial<GuestStay> = {}): GuestStay => ({
@@ -121,4 +121,28 @@ test('cleanPhone: US 10 / 11 digits and +country numbers; anything short is not 
   assert.equal(cleanPhone('+57 300 123 4567'), '+573001234567');
   assert.equal(cleanPhone('555-0199'), null);
   assert.equal(cleanPhone(42), null);
+});
+
+test('party: the guest\'s answer wins, else the booking; held to the house and the form (owner, 2026-12-06)', () => {
+  const g = { name: 'Ana', email: null, phone: null, adults: 2, children: 1, infants: 0, pets: 1 };
+  assert.deepEqual(partyOf(f({}), stay({ guest: g })), { adults: 2, children: 1, infants: 0, pets: 1 });
+  assert.deepEqual(partyOf(f({ party: { adults: 3, children: 0, infants: 1, pets: 0 } }), stay({ guest: g })), { adults: 3, children: 0, infants: 1, pets: 0 });
+  // no guest record: the booked head count is the adults
+  assert.deepEqual(partyOf(f({}), stay({ guests: 4 })), { adults: 4, children: 0, infants: 0, pets: 0 });
+  // at least one adult; children held to the house maximum; pets and infants to the form's
+  assert.deepEqual(partyOf(f({ party: { adults: 0, children: 9, infants: 99, pets: 9 } }), stay({ maxGuests: 4 })), { adults: 1, children: 3, infants: PARTY_MAX.infants, pets: PARTY_MAX.pets });
+});
+
+test('bill: a pet declared in details is charged once, by the house rules\' tiers; paid or not offered it is left out', () => {
+  const declared = (pets: number) => f({ details: true, party: { adults: 2, children: 0, infants: 0, pets } });
+  const lines = (fl: Flow, s: GuestStay) => bill(fl, s, P, NOW).lines.filter(l => l.item === 'pet');
+  // 4 nights → $150 per pet
+  assert.deepEqual(lines(declared(1), stay()).map(l => [l.label, l.amount]), [['Pet fee', 150]]);
+  assert.deepEqual(lines(declared(2), stay()).map(l => [l.label, l.amount]), [['Pet fee × 2', 300]]);
+  assert.equal(lines(declared(0), stay()).length, 0);
+  assert.equal(lines(declared(1), stay({ petPaid: true })).length, 0);
+  assert.equal(lines(declared(1), stay({ notOffered: ['pet'] })).length, 0);
+  // not confirmed yet, or no answer (the booking's own pet is not charged by the page): nothing
+  assert.equal(lines(f({ party: { adults: 2, children: 0, infants: 0, pets: 1 } }), stay()).length, 0);
+  assert.equal(lines(f({ details: true }), stay({ guest: { name: 'A', email: null, phone: null, adults: 2, children: 0, infants: 0, pets: 1 } })).length, 0);
 });

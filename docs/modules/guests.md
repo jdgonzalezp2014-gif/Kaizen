@@ -589,3 +589,18 @@ the extra charges, and show them in the guest's portal as pending payments."
 - Max 3 new cases per pass (50-subrequest budget); the rest go next tick. Limits: Hostaway's `pets` count only — a guest who brings a pet without
   booking it (Awad #30, Borin) shows up only through the portal's Pet extra; non-Airbnb stays with a pet are not opened (card link by hand).
 - `HostawayReservation` now carries `pets` and `guestEmail`.
+
+### Who is coming — party + pets in "Your details" (owner, 2026-12-06) — no migration
+- **Your details** now has a **Who is coming** card: adults (≥ 1) · children · infants · pets steppers, started from the Hostaway booking, corrected by the guest
+  (`Flow.party`, `partyOf()`; saved in `guest_flows.flow.party` by the usual flow save, sanitised in `cleanFlow`). Pets 0–2, hidden when the Repository says
+  the house does not offer the Pet extra; the "up to N guests" cap exists in the code but `maxGuests` is still null in `stayFrom` (not wired), so the
+  cap is 16 adults + children.
+- **Pets are charged in the check-in bill** (`bill()`): `petFee(nights, pets)`, item `pet`, once, only after "Confirm" and unless the pet fee is already
+  settled (`GuestStay.petPaid`: a live `guest_payments` pet line, a paid pet charge, or a received Pet fee case). Card first; an Airbnb guest who pays the
+  check-in on the Resolution Center asks it inside that request (`guest-rc.ts` cancels the sweep's separate pet request — cases never doubled).
+  The Pet extra on the stay page is hidden once a pet is declared or paid (`petSettled`, `offered()`).
+- **The pet-fee sweep** (pet-fee-auto.ts, 2026-12-06) takes the declared pets over Hostaway's count: declared 0 closes its auto case; declared ≥ 1 on an
+  Airbnb stay opens one if none exists. Skips a stay whose check-in Resolution Center request already carries "Pet fee".
+- **More people than booked** (adults + children > booking): one to-do on the stay (`Guest will bring N guests, the booking has M`), mirrored to Hostaway
+  like "Request a change". Fewer people: nothing. Nothing is written to the Hostaway reservation (guest count, pets) — the team fixes the booking.
+- Not seen on a real stay yet; try with `scripts/test-stay-link.mjs <listing> airbnb` (live Stripe — refund).

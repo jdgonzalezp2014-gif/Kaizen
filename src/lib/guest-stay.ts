@@ -8,7 +8,7 @@
  */
 import { zonedInstant } from './inbox.ts';
 import type { Channel, GuestGuide, GuestStay } from './guest-portal.ts';
-import { cleanEmail, cleanPhone, newFlow, type Flow } from './guest-checkin.ts';
+import { cleanEmail, cleanPhone, newFlow, PARTY_MAX, type Flow } from './guest-checkin.ts';
 import type { UpsellKind } from './guest-portal.ts';
 
 export const STAY_TZ = 'America/Chicago';
@@ -114,6 +114,9 @@ export function cleanFlow(raw: unknown, server: { identity: boolean; paid: boole
   const f = newFlow();
   f.details = o.details === true;
   f.arrival = typeof o.arrival === 'string' && o.arrival.length <= 20 ? o.arrival : null;
+  const pa = o.party && typeof o.party === 'object' ? o.party as Record<string, unknown> : null;
+  const cnt = (v: unknown, max: number) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
+  if (pa) f.party = { adults: Math.max(1, cnt(pa.adults, PARTY_MAX.people)), children: cnt(pa.children, PARTY_MAX.people), infants: cnt(pa.infants, PARTY_MAX.infants), pets: cnt(pa.pets, PARTY_MAX.pets) };
   f.phone = cleanPhone(o.phone);
   f.email = cleanEmail(o.email);
   f.changeAsk = typeof o.changeAsk === 'string' && o.changeAsk.trim() ? o.changeAsk.trim().slice(0, 600) : null;

@@ -92,6 +92,17 @@ export async function stayRc(sql: SqlFn, env: Env, request: Request): Promise<Re
             ${checkin ? 'checkin' : kind || 'other'}, ${amount}, ${nights}, ${hour}, 'rc', true, ${GUEST})
     RETURNING id::text AS id` as { id: string }[];
   await saveCaseMoney(sql, claimId, { requested: amount, collectedVia: 'Resolution Center' }, GUEST);
+  // The check-in bill carries the pet fee (declared in "Your details"): its own Pet fee request — the sweep's — goes, so it is asked once.
+  if (checkin && lines.some(v => v.item === 'pet')) {
+    const gone = await sql`UPDATE upsell_charges SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${GUEST}
+                           WHERE account_id = 1 AND reservation_id = ${id} AND item = 'pet' AND method = 'rc' AND status = 'pending' AND id::text <> ${row!.id}
+                           RETURNING claim_id::text AS claim_id` as { claim_id: string }[];
+    for (const c of gone) {
+      await sql`INSERT INTO work_updates (account_id, subject, subject_id, kind, body, created_by)
+                VALUES (1, 'claim', ${c.claim_id}, 'note', ${`Asked inside the guest's check-in request instead (case #${claimId}).`}, ${GUEST})`;
+      await sql`UPDATE claims SET status = 'Dismissed', resolved_on = COALESCE(resolved_on, ${todayIn('America/New_York')}::date) WHERE account_id = 1 AND id::text = ${c.claim_id} AND status = 'Open'`.catch(() => {});
+    }
+  }
   await sql`INSERT INTO work_updates (account_id, subject, subject_id, kind, body, created_by)
             VALUES (1, 'claim', ${claimId}, 'note', ${`The guest will pay through the Resolution Center: ${label} $${amount.toFixed(2)}${need === 'nights' ? ' — the nights are set up in Hostaway once it is received' : hour != null ? ' — the hour is set in Hostaway once it is received' : ''}.`}, ${GUEST})`;
   await notifyClaim(sql, env.ENCRYPTION_KEY, claimId, 'opened', GUEST).catch(() => {});

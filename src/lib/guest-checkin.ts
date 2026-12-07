@@ -6,7 +6,8 @@
  * (protection + paid extras) through Stripe — demo only for now. Pure: no fetch, no React.
  */
 import { kindOf } from './unit-access.ts';
-import { UPSELLS, APPROVAL_NOTE, needsApproval, priceOf, quote, availability, allowedTime, minutesOf, type Choice, type GuestStay, type UpsellKind } from './guest-portal.ts';
+import { petFee } from './upsell-charge.ts';
+import { UPSELLS, nights, APPROVAL_NOTE, needsApproval, priceOf, quote, availability, allowedTime, minutesOf, type Choice, type GuestStay, type UpsellKind } from './guest-portal.ts';
 
 /** Protection values depend on what is rented: a room is not a house (owner, 2026-11-15). Per listing in the Repository. */
 export type UnitType = 'room' | 'apartment' | 'house';
@@ -85,8 +86,21 @@ export const cleanEmail = (v: unknown) => typeof v === 'string' && /^[^\s@]+@[^\
 /** The guest's arrival time as shown ("6:30 PM", or LATE_ARRIVAL) — picked on a sliding strip (owner, 2026-11-16). */
 export type Arrival = string;
 export const LATE_ARRIVAL = 'After midnight';
+/** Who is coming, as the guest confirms it in check-in (owner, 2026-12-06): the real party, not only what the booking says. */
+export interface Party { adults: number; children: number; infants: number; pets: number }
+export const PARTY_MAX = { people: 16, infants: 6, pets: 2 };
+/** The guest's answer, else what Hostaway has — held to what the house and the form allow. */
+export function partyOf(f: Pick<Flow, 'party'>, s: Pick<GuestStay, 'guest' | 'guests' | 'maxGuests'>): Party {
+  const n = (v: unknown) => Math.max(0, Math.floor(Number(v) || 0));
+  const raw = f.party ?? (s.guest ? { adults: s.guest.adults, children: s.guest.children, infants: s.guest.infants, pets: s.guest.pets } : { adults: s.guests || 1, children: 0, infants: 0, pets: 0 });
+  const cap = s.maxGuests && s.maxGuests > 0 ? s.maxGuests : PARTY_MAX.people;
+  const adults = Math.min(Math.max(1, n(raw.adults)), cap);
+  return { adults, children: Math.min(n(raw.children), cap - adults), infants: Math.min(n(raw.infants), PARTY_MAX.infants), pets: Math.min(n(raw.pets), PARTY_MAX.pets) };
+}
 export interface Flow {
   details: boolean;
+  /** Adults / children / infants / pets the guest confirmed at "Your details". Pets are charged in the bill (the house rules' tiers). */
+  party?: Party | null;
   arrival: Arrival | null;
   /** The mobile number the guest confirmed or typed at check-in (owner, 2026-11-23: Airbnb's number does not work) — +E.164. */
   phone?: string | null;
@@ -166,6 +180,10 @@ export function bill(f: Flow, s: GuestStay, p: Protection, now: Date = new Date(
     if (q == null || !availability(s, u, now).ok || !allowedTime(s, u, c.time, now)) continue;
     lines.push({ label: u.title, amount: q, kind: 'charge', item: k, note: c.time ? (k === 'early-checkin' ? `From ${c.time}` : `Until ${c.time}`) + (needsApproval(s, u, now) ? ` · ${APPROVAL_NOTE}` : '') : undefined });
   }
+  // A pet declared in "Your details" is charged here, once (owner, 2026-12-06): the tiers every house's rules state, per stay.
+  const pets = f.details && f.party ? partyOf(f, s).pets : 0;
+  const pf = pets > 0 && !s.petPaid && !s.notOffered?.includes('pet') ? petFee(nights(s), pets) : null;
+  if (pf != null) lines.push({ label: pets > 1 ? `Pet fee × ${pets}` : 'Pet fee', amount: pf, kind: 'charge', item: 'pet', note: 'Once per stay, from the house rules' });
   const sum = (k: BillLine['kind']) => cents(lines.filter(l => l.kind === k).reduce((a, l) => a + l.amount, 0));
   return { lines, today: sum('charge'), hold: sum('hold') };
 }
