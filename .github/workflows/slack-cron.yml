@@ -43,7 +43,7 @@ jobs:
         run: |
           if [ -z "$KAIZEN_URL" ] || [ -z "$KAIZEN_INGEST_TOKEN" ]; then exit 0; fi
           curl -sS --fail-with-body -X POST "$KAIZEN_URL/api/slack-cron?job=charges" -H "X-Kaizen-Ingest: $KAIZEN_INGEST_TOKEN"
-      # Pet fee, never lost (2026-12-06): an Airbnb booking with a pet gets its Resolution Center case; once an hour (the clock also calls it).
+      # Pet fee, never lost (2026-12-06): an Airbnb booking with a pet gets its Resolution Center case; Kaizen looks only at 8 AM and 6 PM New York.
       - name: Open pet fee cases
         if: ${{ !cancelled() }}
         env:

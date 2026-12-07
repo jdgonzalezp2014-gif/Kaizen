@@ -5,7 +5,7 @@
  * The case is the work list: Payments → Pending shows it, the stay page shows it to the guest as "Pay on Airbnb", the team
  * creates the request in Airbnb and marks it received. A guest who pays by card later cancels it (`dropRcItems`).
  *
- * One look per hour (`slack_sent`), from the clock's `charges` call. Subrequest budget (50 a tick): a few reads for every
+ * Twice a day (8 AM, 6 PM New York; `slack_sent`), from the hourly GitHub workflow. Subrequest budget (50 a tick): a few reads for every
  * booking, and at most MAX_NEW cases per pass — the pass is freed when there were more, so the next tick carries on.
  *
  * Limit: Hostaway's own `pets` count. A guest who brings a pet without booking it shows up only through the portal's Pet extra.
@@ -65,12 +65,20 @@ export async function petFeesDue(sql: SqlFn, stays: PetStay[]): Promise<{ stay: 
   return cand.filter(s => !skip.has(s.id)).map(s => ({ stay: s, amount: petFee(s.nights, s.pets)! }));
 }
 
-/** The hourly look. Also keeps its own open charges honest: a cancelled booking drops them; a changed stay re-prices them. */
+/** Which of the day's two looks a moment belongs to (New York): 'am' from 8 AM, 'pm' from 6 PM, none before 8 AM. */
+export function petSlot(now: Date): 'am' | 'pm' | null {
+  const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(now));
+  return h >= 18 ? 'pm' : h >= 8 ? 'am' : null;
+}
+
+/** The twice-a-day look. Also keeps its own open charges honest: a cancelled booking drops them; a changed stay re-prices them. */
 export async function sweepPetFees(sql: SqlFn, ek: string, opts: { force?: boolean } = {}) {
-  const hour = new Date().toISOString().slice(0, 13);
-  const key = `petfees:${hour}`;
-  if (!opts.force && !(await sql`INSERT INTO slack_sent (account_id, key) VALUES (1, ${key}) ON CONFLICT DO NOTHING RETURNING key`).length) return { skipped: 'already looked this hour' };
+  // Twice a day (owner, 2026-12-06: "hourly is too much"): from 8 AM and from 6 PM New York, whichever call comes first.
   const today = todayIn('America/New_York');
+  const slot = petSlot(new Date());
+  if (!slot && !opts.force) return { skipped: 'before 8 AM' };
+  const key = `petfees:${today}:${slot ?? 'forced'}`;
+  if (!opts.force && !(await sql`INSERT INTO slack_sent (account_id, key) VALUES (1, ${key}) ON CONFLICT DO NOTHING RETURNING key`).length) return { skipped: `already looked (${slot})` };
   try {
     const creds = await getCredentials(sql, ek);
     const res = await fetchReservationsTouching(creds, today, addDays(today, 400));
@@ -78,6 +86,10 @@ export async function sweepPetFees(sql: SqlFn, ek: string, opts: { force?: boole
     const stays: PetStay[] = res.map(r => ({ id: r.reservationId, channel: r.channel, status: r.status, unitId: r.listingId ?? null,
       unitName: units.get(String(r.listingId)) ?? null, guest: r.guestName || null, email: r.guestEmail ?? null, arrival: r.arrival, departure: r.departure,
       nights: r.nights, pets: r.pets ?? 0 }));
+    // What the guest declared in the online check-in beats Hostaway's count (guests rarely book the pet): see guest_flows.flow.party.
+    const declared = await sql`SELECT reservation_id, (flow->'party'->>'pets')::int AS pets FROM guest_flows
+                               WHERE account_id = 1 AND flow->'party'->>'pets' IS NOT NULL AND (flow->>'details')::boolean` as unknown as { reservation_id: string; pets: number }[];
+    for (const d of declared) { const s = stays.find(x => x.id === d.reservation_id); if (s) s.pets = d.pets; }
     const result = { opened: [] as string[], cancelled: [] as string[], repriced: [] as string[], more: 0 };
 
     // Our own open charges: the booking was cancelled, or its nights / pets changed.
@@ -109,10 +121,6 @@ export async function sweepPetFees(sql: SqlFn, ek: string, opts: { force?: boole
       result.repriced.push(c.reservation_id);
     }
 
-    // What the guest declared in the online check-in beats Hostaway's count (guests rarely book the pet): see guest_flows.flow.party.
-    const declared = await sql`SELECT reservation_id, (flow->'party'->>'pets')::int AS pets FROM guest_flows
-                               WHERE account_id = 1 AND flow->'party'->>'pets' IS NOT NULL AND (flow->>'details')::boolean` as unknown as { reservation_id: string; pets: number }[];
-    for (const d of declared) { const s = stays.find(x => x.id === d.reservation_id); if (s) s.pets = d.pets; }
     const due = await petFeesDue(sql, stays);
     for (const d of due.slice(0, MAX_NEW)) { await openPetFee(sql, ek, d.stay, d.amount, { notify: true }); result.opened.push(d.stay.id); }
     result.more = Math.max(0, due.length - MAX_NEW);

@@ -579,8 +579,8 @@ the extra charges, and show them in the guest's portal as pending payments."
 - **Audit 2026-12-06:** 11 Airbnb stays had a pet in Hostaway; 2 paid (Stripe $300; Resolution Center $1000). The other 9 ($1,900) got a Pet fee
   case + pending Resolution Center charge (cases #36–44, "Kaizen (auto pet fee)", no Slack for this backfill). Owner creates the RC requests in Airbnb
   and marks them received (Payments → Pending → Check… / Mark received).
-- **From now on** (`functions/_lib/pet-fee-auto.ts`, `POST /api/slack-cron?job=petfees`, once an hour via `slack_sent` key `petfees:<hour>`; called by
-  the GitHub workflow and by the clock — **the clock needs `npx wrangler deploy` in `clock/`**): every Airbnb booking with `pets` > 0 in Hostaway,
+- **From now on** (`functions/_lib/pet-fee-auto.ts`, `POST /api/slack-cron?job=petfees`, **twice a day** — owner: hourly is too much — from 8 AM and
+  from 6 PM New York (`petSlot`, `slack_sent` key `petfees:<day>:am|pm`); called hourly by the GitHub workflow only, the clock does not call it): every Airbnb booking with `pets` > 0 in Hostaway,
   not over, gets a case "Pet fee" (+ `upsell_charges` item `pet`, method `rc`, amount `petFee(nights, pets)`) and the usual "claim opened" Slack line.
   **Skipped when:** the reservation already has any Pet fee case (any state — a person decided; this is how a guest who chose the Resolution Center
   in the portal is respected) or a pet paid / pending by card (`guest_payments`, `upsell_charges`).
@@ -589,6 +589,11 @@ the extra charges, and show them in the guest's portal as pending payments."
 - Max 3 new cases per pass (50-subrequest budget); the rest go next tick. Limits: Hostaway's `pets` count only — a guest who brings a pet without
   booking it (Awad #30, Borin) shows up only through the portal's Pet extra; non-Airbnb stays with a pet are not opened (card link by hand).
 - `HostawayReservation` now carries `pets` and `guestEmail`.
+- **Validated 2026-12-06 on a Neon branch** (29 checks): slots; declared 0 → closed; cancelled booking → closed; re-price; declared pet on a non-pet
+  booking → opened $250; check-in RC carrying the pet → no second case; second pass idempotent; old flows without `party` unchanged; party saved and
+  clamped; server bill Pet fee; Pet extra refused once declared; check-in on Airbnb RC cancels the separate pet request; more-guests to-do once;
+  `petPaid` true for card / RC-received, false for unpaid. Bug found and fixed: declared pets were applied after the open-charge check, so a case opened
+  for a declared pet was closed on the next pass.
 
 ### Who is coming — party + pets in "Your details" (owner, 2026-12-06) — no migration
 - **Your details** now has a **Who is coming** card: adults (≥ 1) · children · infants · pets steppers, started from the Hostaway booking, corrected by the guest
