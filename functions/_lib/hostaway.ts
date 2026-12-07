@@ -172,6 +172,9 @@ export interface HostawayReservation {
   /** Hostaway's paymentStatus as it says it ("Paid", "Unpaid", "Unknown") — for the automations' conditions. */
   paymentStatus?: string | null;
   guests?: number | null;
+  /** Pets on the booking, as Hostaway has it (the pet fee sweep, pet-fee-auto.ts). Guests often do not book them: 0 is not "none". */
+  pets?: number;
+  guestEmail?: string | null;
   /** Only to recognise the same guest booking again. Never sent to a browser. */
   phone?: string;
   /** When it was cancelled, as Hostaway writes it ("YYYY-MM-DD HH:MM:SS", UTC) — cancelled ones only (§123). */
@@ -540,6 +543,8 @@ async function pagedReservationsWith(token: string, query: string,
         idVerified: Number(r.isGuestIdentityVerified) === 1 || Number(r.isGuestVerifiedByGovernmentId) === 1,
         paymentStatus: r.paymentStatus ? String(r.paymentStatus) : null,
         guests: Number(r.numberOfGuests ?? r.adults) || null,
+        pets: Math.max(0, Math.floor(Number(r.pets) || 0)),
+        guestEmail: r.guestEmail ? String(r.guestEmail) : null,
         phone: String(r.phone ?? ''),
         cancellationDate: r.cancellationDate ? String(r.cancellationDate) : null,
         guestKey: /-guest-(\d+)-/.exec(String(r.channelReservationId ?? ''))?.[1] ?? null,

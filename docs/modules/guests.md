@@ -574,3 +574,18 @@ the extra charges, and show them in the guest's portal as pending payments."
   `.sop-payments-1203.mjs` (SOP #47 next version) to run after deploy.
 - Open: portal extras still never write Hostaway (only the to-do) — owner said they should, except same day; not built yet.
   Migration 128 + `.sop-payments-1126.mjs` after deploy.
+
+### Pet fee, never lost (owner, 2026-12-06) — no migration
+- **Audit 2026-12-06:** 11 Airbnb stays had a pet in Hostaway; 2 paid (Stripe $300; Resolution Center $1000). The other 9 ($1,900) got a Pet fee
+  case + pending Resolution Center charge (cases #36–44, "Kaizen (auto pet fee)", no Slack for this backfill). Owner creates the RC requests in Airbnb
+  and marks them received (Payments → Pending → Check… / Mark received).
+- **From now on** (`functions/_lib/pet-fee-auto.ts`, `POST /api/slack-cron?job=petfees`, once an hour via `slack_sent` key `petfees:<hour>`; called by
+  the GitHub workflow and by the clock — **the clock needs `npx wrangler deploy` in `clock/`**): every Airbnb booking with `pets` > 0 in Hostaway,
+  not over, gets a case "Pet fee" (+ `upsell_charges` item `pet`, method `rc`, amount `petFee(nights, pets)`) and the usual "claim opened" Slack line.
+  **Skipped when:** the reservation already has any Pet fee case (any state — a person decided; this is how a guest who chose the Resolution Center
+  in the portal is respected) or a pet paid / pending by card (`guest_payments`, `upsell_charges`).
+- Its own open charges stay honest: booking cancelled (or pets back to 0) → charge cancelled + case Dismissed; nights / pets changed → re-priced
+  (not when the guest already tapped "I already paid"). A guest who later pays the Pet extra by card cancels it (`dropRcItems`, as before).
+- Max 3 new cases per pass (50-subrequest budget); the rest go next tick. Limits: Hostaway's `pets` count only — a guest who brings a pet without
+  booking it (Awad #30, Borin) shows up only through the portal's Pet extra; non-Airbnb stays with a pet are not opened (card link by hand).
+- `HostawayReservation` now carries `pets` and `guestEmail`.

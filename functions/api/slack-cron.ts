@@ -32,6 +32,7 @@ import { runDue } from '../_lib/guest-outbox.ts';
 import { draftPass, takeEvent, watchPass } from '../_lib/guest-events.ts';
 import { verifyHook } from '../_lib/guest-link.ts';
 import { sweepCharges } from '../_lib/upsell-charge.ts';
+import { sweepPetFees } from '../_lib/pet-fee-auto.ts';
 import { syncCleaningCosts } from '../_lib/field-costs.ts';
 
 
@@ -68,6 +69,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUnti
   // Upsell charges (§178, 2026-11-19): a paid Stripe page nobody reported (no webhook yet) — its own call from the clock.
   if (new URL(request.url).searchParams.get('job') === 'charges') {
     try { return Response.json({ ok: true, charges: await sweepCharges(sql, env.ENCRYPTION_KEY) }); }
+    catch (e) { return Response.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 }); }
+  }
+  // Pet fee, never lost (2026-12-06): an Airbnb booking with a pet gets its Resolution Center case opened (pet-fee-auto.ts); once an hour.
+  if (new URL(request.url).searchParams.get('job') === 'petfees') {
+    try { return Response.json({ ok: true, petfees: await sweepPetFees(sql, env.ENCRYPTION_KEY) }); }
     catch (e) { return Response.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 }); }
   }
   // Guest Services → Inbox (2026-11-16): the guests' scheduled and automatic messages — a call of its own from the clock
