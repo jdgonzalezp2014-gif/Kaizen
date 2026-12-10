@@ -4737,3 +4737,17 @@ rent and utilities." Then: "the default week Sunday to Saturday, but any dates; 
   cleaners' pay of that month. Now the clock's hourly Host Notes pass runs it (slack-cron.ts), in its own catch.
 - **Later (owner):** monthly view with rent and utilities prorated per unit; profit per unit (income − spend, occupancy)
   to see which units lose money; review reports over longer spans.
+
+## §180 — One charge, paid once: matching every request with the money already in (2026-12-10)
+
+Owner, after Tiffani McCain (P2-4212) paid her $150 pet fee by card and Kaizen still held an Airbnb Resolution Center request
+for it: "it is odd that this is not checked … see what was cancelled in different colours from what was paid … improve the
+process when the payment is made somewhere else or marked from another place". Cause: the duplicate-cancel ran only for a
+captured extra; her payment was the check-in with the deposit, so the whole Stripe payment was a hold (`held`).
+
+How payment desks do it (Stripe's statuses, an accounting ledger's matching): each request is an obligation, each receipt from
+any channel is matched to the stay's obligations of the same kind; the match settles it and what does not match is an
+exception queue a person clears. Here: hooks at the moment money lands (portal payment, card link paid, RC marked received)
+cancel same-kind RC requests; a twice-a-day reconciliation catches what a hook missed; the screens show one colour + icon +
+word per state and a red "Needs a look" list. Card links already paid and kinds paid twice are not auto-fixed: a person
+checks (one may need a refund). Details: docs/modules/guests.md "One charge, paid once".

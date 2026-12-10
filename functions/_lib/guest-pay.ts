@@ -220,8 +220,10 @@ export async function recordSession(sql: SqlFn, key: string, id: string, encrypt
     ON CONFLICT (account_id, session_id) DO UPDATE SET payment_intent = EXCLUDED.payment_intent, lines = EXCLUDED.lines, amount = EXCLUDED.amount,
       fee = COALESCE(EXCLUDED.fee, guest_payments.fee), refunded = EXCLUDED.refunded, status = EXCLUDED.status,
       guest = COALESCE(guest_payments.guest, EXCLUDED.guest), updated_at = now()`;
-  // An extra paid by card: its open Resolution Center request for the same item goes (dropRcItems).
-  if (status === 'paid' && m.source === 'guest-portal' && m.purpose === 'extra' && m.reservation) {
+  // Anything paid by card in the portal — an extra or the check-in bill, captured or held with the deposit (its charges are
+  // taken when the hold is released or kept) — cancels the open Resolution Center request for the same kind (dropRcItems).
+  // Was 'paid' + 'extra' only: Tiffani McCain (2026-12-10) paid the pet fee with the deposit and its RC request stayed open.
+  if ((status === 'paid' || status === 'held') && m.source === 'guest-portal' && m.reservation) {
     await dropRcItems(sql, m.reservation, lines.filter(l => !l.hold).map(l => l.item), s.id).catch(() => {});
   }
   // An upsell charge the team made (upsell-charge.ts): paid → its case settles and Hostaway is set up, once; a refund

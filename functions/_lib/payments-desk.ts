@@ -18,6 +18,8 @@
  * Every money action re-reads the payment from Stripe afterwards (recordSession), so the row shows what Stripe says, not
  * what was asked. Idempotency keys make a double click one action.
  */
+import { matchInput } from './pay-reconcile.ts';
+import { conflicts } from '../../src/lib/payments-match.ts';
 import type { SqlFn } from './accounts.ts';
 import { getCredentials } from './accounts.ts';
 import { fetchListingsRaw } from './hostaway.ts';
@@ -81,7 +83,10 @@ export async function paymentsOverview(sql: SqlFn, ek: string, period: Period) {
     picks: checkins.filter(c => c.listingId === u.id).map(c => c.pick) }));
 
   const pending = await pendingFor(sql, ek, null);
-  return { ok: true as const, days, payments, pending, charges, actions, checkins, listings, hostawayRead: !!raw };
+  // The exceptions (payments-match.ts): every stay on screen, matched on all its money, whatever the period.
+  const ids = [...new Set([...pays.map(p => p.reservation_id), ...charges.map(c => String(c.reservation_id ?? '')), ...pending.map(p => p.reservationId)].filter(Boolean))] as string[];
+  const m = await matchInput(sql, ids);
+  return { ok: true as const, days, payments, pending, charges, actions, checkins, listings, hostawayRead: !!raw, conflicts: conflicts(m.payments, m.charges) };
 }
 
 type TodoRow = { id: string; status: string; description: string };
@@ -109,7 +114,13 @@ export async function reservationPayments(sql: SqlFn, encryptionKey: string, res
           FROM guest_payments WHERE account_id = 1 AND reservation_id = ${reservationId} ORDER BY created_at DESC LIMIT 50` as Promise<PayRow[]>,
     sql`SELECT id::text AS id, status, description FROM todos WHERE account_id = 1 AND created_by = 'Guest portal' AND reservation_id = ${reservationId}` as Promise<TodoRow[]>,
   ]);
-  return { ok: true as const, payments: shapePayments(pays, todos), pending: await pendingFor(sql, encryptionKey, reservationId) };
+  // Every request on the stay, paid and cancelled too (owner, 2026-12-10: see what was called off apart from what was paid).
+  const m = await matchInput(sql, [reservationId]);
+  const charges = await sql`SELECT id::text AS id, claim_id::text AS claim_id, label, item, amount::float8 AS amount, status, method, created_by, created_at::text AS created_at,
+                                   paid_at::text AS paid_at, cancelled_at::text AS cancelled_at, cancelled_by
+                              FROM upsell_charges WHERE account_id = 1 AND reservation_id = ${reservationId} ORDER BY created_at DESC LIMIT 50`;
+  return { ok: true as const, payments: shapePayments(pays, todos), pending: await pendingFor(sql, encryptionKey, reservationId), charges,
+    conflicts: conflicts(m.payments, m.charges) };
 }
 
 export interface Pending {

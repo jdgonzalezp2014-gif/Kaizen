@@ -4166,6 +4166,22 @@ button.ix-auto-card.recipe .ix-auto-when { color: var(--muted); display: block; 
 .ix-pays { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .ix-pay { display: grid; grid-template-columns: 20px 1fr auto; align-items: start; gap: 8px; padding: 4px; }
 .ix-pay > span:last-child:not(:nth-child(2)) { display: inline-flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.ix-pay:has(> .pay-st:first-child) { grid-template-columns: auto 1fr auto; }
+/* Guest money states (2026-12-10, payments-match.ts): icon + word + colour — green paid, blue held on the card, amber owed,
+   red needs a look, grey nothing owed. A cancelled / refunded row is muted and its amount struck through. */
+.pay-st { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: var(--r-pill); font-size: var(--fs-caption);
+  font-weight: 600; white-space: nowrap; color: var(--muted); background: var(--tint); }
+.pay-st .icon { width: 12px; height: 12px; }
+.pay-st small { font-weight: 400; }
+.pay-st.ok   { color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
+.pay-st.info { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.pay-st.attn { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
+.pay-st.bad  { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.is-void, .is-void td { color: var(--muted); }
+.is-void td.n, .is-void .ix-pay b { text-decoration: line-through; }
+.pay-conflicts { border-left: 3px solid var(--red); }
+.pay-conflict-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pay-conflict-list > li:not(:has(.ix-pay)) { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; }
 .ix-pay small { color: var(--muted); }
 .ix-pay > span:nth-child(2) .iflag { margin-left: 2px; }
 .ix-pay-more { display: inline-block; margin-top: 4px; font-size: var(--fs-caption); }

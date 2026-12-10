@@ -609,3 +609,18 @@ the extra charges, and show them in the guest's portal as pending payments."
 - **More people than booked** (adults + children > booking): one to-do on the stay (`Guest will bring N guests, the booking has M`), mirrored to Hostaway
   like "Request a change". Fewer people: nothing. Nothing is written to the Hostaway reservation (guest count, pets) — the team fixes the booking.
 - Not seen on a real stay yet; try with `scripts/test-stay-link.mjs <listing> airbnb` (live Stripe — refund).
+
+### One charge, paid once — matching + money states (owner, 2026-12-10, §180) — no migration
+- **Bug (Tiffani McCain, P2-4212):** the pet sweep opened an RC request (case #45); hours later she paid the pet fee by card **with the deposit**
+  (status `held`). `dropRcItems` ran only for `paid` + `purpose=extra`, so the RC request stayed open — the team could have charged her twice.
+  Case #45 dismissed by hand; Erin Malloy (Concord, charge #16) had the same and is flagged.
+- **Fix:** `recordSession` cancels the same-kind RC request for any portal payment, `paid` or `held`, check-in or extra. `settleCharge` (card link paid,
+  or RC marked received) cancels the stay's other open RC request for that kind (`dropRcItems` `except`). `pet`/`pets` are one kind.
+- **Matching** (`src/lib/payments-match.ts`, tested): a payment covers its non-hold kinds when paid or held; a paid charge too (a card link's own
+  `guest_payments` row, same `claim_id`, is the same money). Exceptions: **Already paid** (open request for a covered kind) and **Paid twice**.
+  `checkin` (several kinds), `deposit`, `other` are not matched.
+- **Reconciliation** (`functions/_lib/pay-reconcile.ts`): runs inside the pet sweep (8 AM / 6 PM NY): cancels Already-paid **RC** requests with a
+  note; card links and Paid twice are left for a person. Result in the sweep's `reconciled`.
+- **Screens:** one status language (`PayBadge`, `.pay-st`): green ✓ Paid · blue clock Held on card · amber Pending · red Already paid / Paid twice ·
+  grey Cancelled / Refunded / Released / Hold lapsed (row muted, amount struck). Payments shows a red **Needs a look** card above the tabs
+  (Cancel request on Already paid). The CRM card shows the conflicts, and the stay's paid and cancelled requests under its payments.

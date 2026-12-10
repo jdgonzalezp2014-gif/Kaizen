@@ -15,6 +15,7 @@ import { fetchReservationDetail, fetchReservationsTouching } from './hostaway.ts
 import { saveCaseMoney } from './claim-money.ts';
 import { notifyClaim } from './slack.ts';
 import { addDays, todayIn, type DateStr } from '../../src/lib/dates.ts';
+import { reconcilePayments } from './pay-reconcile.ts';
 import { isAirbnb, petFee, SAID_PAID } from '../../src/lib/upsell-charge.ts';
 
 export const PET_AUTO = 'Kaizen (auto pet fee)';
@@ -121,6 +122,10 @@ export async function sweepPetFees(sql: SqlFn, ek: string, opts: { force?: boole
       result.repriced.push(c.reservation_id);
     }
 
+    // The same twice-a-day look reconciles every open request with the money already in (pay-reconcile.ts): a request
+    // the guest paid another way is cancelled; anything else is listed in red on Payments.
+    const rec = await reconcilePayments(sql).catch(e => ({ cancelled: [] as string[], flagged: 0, error: e instanceof Error ? e.message : String(e) }));
+    Object.assign(result, { reconciled: rec });
     const due = await petFeesDue(sql, stays);
     for (const d of due.slice(0, MAX_NEW)) { await openPetFee(sql, ek, d.stay, d.amount, { notify: true }); result.opened.push(d.stay.id); }
     result.more = Math.max(0, due.length - MAX_NEW);

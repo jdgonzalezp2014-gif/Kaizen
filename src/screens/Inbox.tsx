@@ -21,7 +21,8 @@ import { ClaimPop, TodoList } from '../components/Todos.tsx';
 import type { DateStr } from '../lib/dates.ts';
 import { Icon } from '../components/Icon.tsx';
 import { money2 } from '../lib/format.ts';
-import { ActionDialog, PendingTable, type Ask as PayAsk, type DeskPayment, type Pending } from './Payments.tsx';
+import { ActionDialog, PayBadge, PendingTable, type Ask as PayAsk, type DeskPayment, type Pending, type StayCharge } from './Payments.tsx';
+import { chargeBadge, CONFLICT_BADGE, conflictText, type Conflict } from '../lib/payments-match.ts';
 import { BrandMark } from '../components/BrandMark.tsx';
 import { GUEST_EVENT } from '../components/GuestPing.tsx';
 import { Automations } from './Automations.tsx';
@@ -438,23 +439,33 @@ const closedCase = (status: string) => /^(resolved|paid|dismissed|closed)$/i.tes
 function StayPayments({ reservationId, canRefund, airbnbLink }: { reservationId: string; canRefund: boolean; airbnbLink?: string | null }) {
   const [list, setList] = useState<DeskPayment[] | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
+  const [charges, setCharges] = useState<StayCharge[]>([]);
+  const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [err, setErr] = useState('');
   const [ask, setAsk] = useState<PayAsk | null>(null);
   const [n, setN] = useState(0);
   useEffect(() => {
-    getStayPayments(reservationId).then(r => { if (r.ok) { setList(r.payments); setPending(r.pending ?? []); setErr(''); } else setErr(r.message ?? 'Could not read the payments.'); })
+    getStayPayments(reservationId).then(r => {
+      if (r.ok) { setList(r.payments); setPending(r.pending ?? []); setCharges(r.charges ?? []); setConflicts(r.conflicts ?? []); setErr(''); }
+      else setErr(r.message ?? 'Could not read the payments.');
+    })
       .catch(e => setErr(String(e)));
   }, [reservationId, n]);
   const held = (list ?? []).filter(p => p.status === 'held');
+  // Requests already settled either way: paid (green) apart from called off (grey, struck) — the pending ones are listed above.
+  const closed = charges.filter(c => c.status !== 'pending');
   return (
-    <Fold title="Payments" urgent count={held.length + pending.length} done={(list ?? []).length - held.length}
+    <Fold title="Payments" urgent count={held.length + pending.length + conflicts.length} done={(list ?? []).length - held.length}
       hint={<>What this guest paid in the guest portal by card: the waiver, the deposit (held on the card, not charged) and each extra.
         <b> Release</b> lets a held deposit go; <b>Keep…</b> charges part of it for damage and lets the rest go; <b>Refund…</b> gives money back
         on a paid line. A hold lasts about 7 days. <b>Pending</b> is what the guest still owes; <b>Remind…</b> sends them a message with their
-        check-in link. All stays: Guest Services → Payments.</>}>
+        check-in link. Colours: green paid · blue held on the card · amber owed · red needs a look (already paid another way, or paid
+        twice) · grey cancelled, refunded or released, nothing owed. All stays: Guest Services → Payments.</>}>
       {err && <p className="ix-state warn">{err}</p>}
+      {conflicts.length > 0 && <ul className="ix-pays pay-conflict-list">{conflicts.map(c => <li key={`${c.kind}-${c.chargeId}`}><div className="ix-pay">
+        <PayBadge b={CONFLICT_BADGE[c.kind]} /><span><b>{money2(c.amount)}</b> <small>{conflictText(c)}</small></span></div></li>)}</ul>}
       {pending.length > 0 && <PendingMini rows={pending} rcLink={airbnbLink} canAct={canRefund} onChanged={() => setN(x => x + 1)} />}
-      {list === null ? (!err && <p className="note loading-dot">Reading</p>) : !list.length ? (!pending.length && <p className="note">Nothing paid in the portal.</p>) : (
+      {list === null ? (!err && <p className="note loading-dot">Reading</p>) : !list.length ? (!pending.length && !closed.length && <p className="note">Nothing paid in the portal.</p>) : (
         <ul className="ix-pays">
           {list.map(p => <li key={p.id}>
             <div className="ix-pay">
@@ -475,6 +486,11 @@ function StayPayments({ reservationId, canRefund, airbnbLink }: { reservationId:
           </li>)}
         </ul>
       )}
+      {closed.length > 0 && <ul className="ix-pays">{closed.map(c => <li key={c.id} className={c.status === 'cancelled' ? 'is-void' : undefined}><div className="ix-pay">
+        <PayBadge b={chargeBadge(c.status)} detail={(c.status === 'paid' ? c.paid_at : c.cancelled_at)?.slice(0, 10) ?? null} />
+        <span>{c.label} <small>{c.method === 'rc' ? 'Airbnb request' : 'Card link'}</small> <b>{money2(c.amount)}</b>
+          {c.status === 'cancelled' && c.cancelled_by && <small> · by {c.cancelled_by.split('@')[0]}</small>}</span>
+      </div></li>)}</ul>}
       {ask && <ActionDialog ask={ask} onClose={() => setAsk(null)} onDone={() => { setAsk(null); setN(x => x + 1); }} />}
     </Fold>
   );

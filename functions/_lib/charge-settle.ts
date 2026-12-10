@@ -20,6 +20,7 @@ import { notifyClaim } from './slack.ts';
 import { fetchCalendar, fetchReservationDetail, getAccessToken } from './hostaway.ts';
 import { pushStayTimes } from './stay-times.ts';
 import { mirrorTodos } from './inventory.ts';
+import { dropRcItems } from './guest-stay.ts';
 import { todayIn } from '../../src/lib/dates.ts';
 import { applyPlan, followUp, hourLabel, runsOf, type ChargeNeed } from '../../src/lib/upsell-charge.ts';
 
@@ -35,7 +36,7 @@ async function put(token: string, path: string, body: unknown) {
 }
 
 type Row = { id: string; claim_id: string; reservation_id: string; unit_id: string | null; unit_name: string | null; guest: string | null;
-  need: ChargeNeed; nights: string[]; hour: number | null; amount: number; label: string; method: 'card' | 'rc' };
+  need: ChargeNeed; nights: string[]; hour: number | null; amount: number; label: string; method: 'card' | 'rc'; item: string | null };
 
 /** Moves Hostaway for a paid charge. Returns what happened in words, or throws the reason. */
 async function apply(sql: SqlFn, ek: string, c: Row, by: string): Promise<{ holds: string[]; followUp: { title: string; description: string } | null }> {
@@ -113,7 +114,7 @@ export async function settleCharge(sql: SqlFn, chargeId: string, s: Settle, encr
                                 amount = COALESCE(${s.amount ?? null}::numeric, amount)
                          WHERE account_id = 1 AND id::text = ${chargeId} AND status = 'pending' AND method = ${s.via}
                          RETURNING id::text AS id, claim_id::text AS claim_id, reservation_id, unit_id, unit_name, guest, need, nights, hour,
-                                   amount::float8 AS amount, label, method` as Row[];
+                                   amount::float8 AS amount, label, method, item` as Row[];
   if (!c) return { ok: false, message: 'It is not pending any more.' };
   const usd = `$${c.amount.toFixed(2)}`;
   const word = s.via === 'rc' ? 'the Resolution Center' : 'Stripe';
@@ -135,6 +136,12 @@ export async function settleCharge(sql: SqlFn, chargeId: string, s: Settle, encr
     }
   } catch (e) {
     await note(sql, c.claim_id, `Paid through ${word} (${c.label} ${usd}), but the case could not be updated: ${e instanceof Error ? e.message : String(e)} — enter the price by hand.`).catch(() => {});
+  }
+  // One kind is paid once (payments-match.ts): another open Airbnb request for it on this stay goes — e.g. the pet sweep's
+  // request when the team marks the guest's own request received, or the card link paid.
+  if (c.item) {
+    await dropRcItems(sql, c.reservation_id, [c.item], s.sessionId ?? '', { except: c.id, by,
+      paidHow: s.via === 'rc' ? `through another Resolution Center request (#${c.id})` : `by card (request #${c.id})` }).catch(() => {});
   }
   if (!encryptionKey) return { ok: true };
   // Then Hostaway — only now that the money is in.

@@ -9,6 +9,8 @@ import { money2 } from '../lib/format.ts';
 import { chargesOf, collectedOf, paymentState, PAY_TYPES, periodOf, share, tally, typeOf, type PayState, type PayType, type ProtectionPick } from '../lib/payments-desk.ts';
 import type { GuestPayment } from '../lib/guest-payments.ts';
 import { Hint } from '../components/Hint.tsx';
+import { Icon } from '../components/Icon.tsx';
+import { chargeBadge, CONFLICT_BADGE, conflictText, paymentBadge, type Badge, type Conflict } from '../lib/payments-match.ts';
 import { Modal } from '../components/Modal.tsx';
 import { setParams } from '../components/useUrlState.ts';
 import { StayPop, type StayPerms } from './Inbox.tsx';
@@ -42,9 +44,20 @@ type Checkin = { reservationId: string; listingId: string | null; source: string
 type Listing = { id: string; name: string; deposit: number | null; picks: ProtectionPick[] };
 export type Pending = { key: string; reservationId: string; chargeId: string | null; guest: string | null; unit: string | null; what: string;
   amount: number | null; method: 'rc' | 'card'; since: string; said: boolean; rcUrl?: string | null; claimId?: string | null; types?: PayType[]; lastReminder: { at: string; by: string } | null; draft: string };
-export interface Overview { days: number | null; payments: DeskPayment[]; pending: Pending[]; charges: Charge[]; actions: Action[]; checkins: Checkin[]; listings: Listing[]; hostawayRead: boolean }
+export interface Overview { days: number | null; payments: DeskPayment[]; pending: Pending[]; charges: Charge[]; actions: Action[]; checkins: Checkin[]; listings: Listing[]; hostawayRead: boolean;
+  /** Requests already paid another way, kinds paid twice (payments-match.ts); an older server sends none. */ conflicts?: Conflict[] }
+/** A stay's requests as the CRM card lists them — paid and cancelled too. */
+export type StayCharge = Pick<Charge, 'id' | 'claim_id' | 'label' | 'item' | 'amount' | 'status' | 'method' | 'created_by' | 'created_at' | 'paid_at' | 'cancelled_at' | 'cancelled_by'>;
 
-const STATE: Record<GuestPayment['status'], string> = { paid: '✓ Paid', held: '○ Held', refunded: '↺ Refunded', released: '○ Released' };
+/**
+ * One status language for guest money (owner, 2026-12-10: "different colours for what was cancelled and what was paid"), as
+ * payment desks show it: icon + word + colour, never colour alone. Green paid · blue held on the card · amber owed ·
+ * red needs a person · grey nothing owed (cancelled, refunded, released).
+ */
+export function PayBadge({ b, detail }: { b: Badge; detail?: string | null }) {
+  return <span className={`pay-st ${b.tone}`} title={detail ?? undefined}><Icon n={b.icon} /> {b.word}{detail ? <small> · {detail}</small> : null}</span>;
+}
+
 const day = (iso: string | null) => iso ? iso.slice(0, 10) : '—';
 /** Today in New York, YYYY-MM-DD. */
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
@@ -195,6 +208,15 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
           <div><dt>Check-ins completed</dt><dd>{v.t.completed}<small>{share(v.t.waiver, v.t.completed)} waiver · {share(v.t.deposit, v.t.completed)} deposit</small></dd></div>
         </dl>
 
+        {!!data.conflicts?.length && <div className="card pay-conflicts">
+          <h2><PayBadge b={{ tone: 'bad', icon: 'alert', word: `Needs a look · ${data.conflicts.length}` }} /> <Hint>Kaizen matches every request for
+            money with what each stay already paid, by any way (card in the portal, Airbnb's Resolution Center, a request marked
+            received). <b>Already paid</b>: a request is still open for something the guest paid — cancel it and do not create it in
+            Airbnb (twice a day Kaizen cancels these by itself when it is an Airbnb request). <b>Paid twice</b>: the same thing came in
+            twice — check both and refund one.</Hint></h2>
+          <ConflictList rows={data.conflicts} charges={data.charges} payments={data.payments} canAct={canAct} onCancel={c => setAsk({ kind: 'cancel-charge', c })} />
+        </div>}
+
         <div className="row-controls">
           <span className="seg" role="tablist" aria-label="Payments section">
             {TABS.map(x => <button key={x.key} role="tab" aria-selected={tab === x.key} className={tab === x.key ? 'chip active' : 'chip'}
@@ -225,11 +247,11 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
               <table className="money-table">
                 <thead><tr><th>Day</th><th>Guest</th><th>Unit</th><th>Items</th><th className="n">Amount</th><th>State</th><th>Set up</th>{canAct && <th />}</tr></thead>
                 <tbody>{v.pays.map(p => (
-                  <tr key={p.id}>
+                  <tr key={p.id} className={p.status === 'refunded' || p.status === 'released' ? 'is-void' : undefined}>
                     <td>{p.paidOn}</td><td><GuestLink name={p.guest} reservationId={p.reservationId} /></td><td>{p.unitName ?? '—'}</td>
                     <td>{p.lines.map(l => `${l.label}${l.hold ? ' (hold)' : ''}`).join(' · ')}</td>
                     <td className="n">{money2(p.amount)}{p.refunded > 0 && <small> −{money2(p.refunded)}</small>}</td>
-                    <td>{p.status === 'held' && p.holdEndsOn && p.holdEndsOn < today() ? '○ Hold lapsed' : STATE[p.status]}{p.holdEndsOn && <small> · hold ends {p.holdEndsOn}</small>}{!p.livemode && <span className="g-pill"> Test</span>}</td>
+                    <td><PayBadge b={paymentBadge(p.status, p.status === 'held' && !!p.holdEndsOn && p.holdEndsOn < today())} detail={p.holdEndsOn ? `hold ends ${p.holdEndsOn}` : null} />{!p.livemode && <span className="g-pill"> Test</span>}</td>
                     <td>{p.followUps.length ? p.followUps.map(t => <span key={t.id}>{t.done ? '✓' : '!'} #{t.id} {t.done ? 'done' : 'pending'} </span>) : '—'}</td>
                     {canAct && <td>
                       {p.status === 'held' && <><button className="chip" onClick={() => setAsk({ kind: 'release', p })}>Release</button>
@@ -249,10 +271,10 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
             <table className="money-table">
               <thead><tr><th>Made</th><th>Guest</th><th>Unit</th><th>What</th><th>How</th><th className="n">Amount</th><th>State</th>{canAct && <th />}</tr></thead>
               <tbody>{v.charges.map(c => (
-                <tr key={c.id}>
+                <tr key={c.id} className={c.status === 'cancelled' ? 'is-void' : undefined}>
                   <td>{day(c.created_at)}</td><td><GuestLink name={c.guest} reservationId={c.reservation_id} /></td><td>{c.unit_name ?? '—'}</td><td>{c.label}</td>
                   <td>{c.method === 'rc' ? <RcLink url={c.rc_url} /> : 'Card link'}</td><td className="n">{money2(c.amount)}</td>
-                  <td>{c.status === 'paid' ? `✓ Paid ${day(c.paid_at)}` : c.status === 'cancelled' ? `✕ Cancelled · ${who(c.cancelled_by)}` : '○ Pending'}</td>
+                  <td><PayBadge b={chargeBadge(c.status)} detail={c.status === 'paid' ? day(c.paid_at) : c.status === 'cancelled' ? who(c.cancelled_by) : null} /></td>
                   {canAct && <td>{c.status === 'pending' && <button className="chip" onClick={() => setAsk({ kind: 'cancel-charge', c })}>Cancel</button>}</td>}
                 </tr>))}</tbody>
             </table>
@@ -325,6 +347,19 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
     </section>
     </StayOpen.Provider>
   );
+}
+
+/** The exceptions, one line each: what, whose, and the button that settles it. */
+function ConflictList({ rows, charges, payments, canAct, onCancel }: { rows: Conflict[]; charges: Charge[]; payments: DeskPayment[]; canAct: boolean; onCancel?: (c: Charge) => void }) {
+  return <ul className="pay-conflict-list">{rows.map(r => {
+    const c = charges.find(x => x.id === r.chargeId);
+    const guest = c?.guest ?? payments.find(p => p.reservationId === r.reservationId)?.guest ?? null;
+    return <li key={`${r.kind}-${r.chargeId}`}>
+      <PayBadge b={CONFLICT_BADGE[r.kind]} />
+      <span><GuestLink name={guest} reservationId={r.reservationId} /> {c?.unit_name ? `· ${c.unit_name} ` : ''}· {money2(r.amount)}<br /><small>{conflictText(r)}</small></span>
+      {canAct && r.kind === 'already-paid' && c?.status === 'pending' && onCancel && <button className="chip" onClick={() => onCancel(c)}>Cancel request</button>}
+    </li>;
+  })}</ul>;
 }
 
 /** The pending list — Guest Services → Payments and the CRM's reservation card share it. */

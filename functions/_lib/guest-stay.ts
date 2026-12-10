@@ -187,16 +187,23 @@ export async function dropRc(sql: SqlFn, row: { pay_session: string | null } | n
  * "pending" in the Resolution Center though the card had paid): Stripe's word is the money, so the open RC request for the
  * same item goes, even if the guest also tapped "I already paid" there; the note says to check Airbnb for a double payment.
  */
-export async function dropRcItems(sql: SqlFn, reservationId: string, items: string[], sessionId: string) {
-  if (!items.length) return;
-  const gone = await sql`UPDATE upsell_charges SET status = 'cancelled', cancelled_at = now(), cancelled_by = 'Guest (stay page)'
-                         WHERE account_id = 1 AND reservation_id = ${reservationId} AND method = 'rc' AND status = 'pending' AND item = ANY(${items})
+export async function dropRcItems(sql: SqlFn, reservationId: string, items: string[], sessionId: string,
+  o: { /** The charge that was just paid — not its own sibling. */ except?: string; by?: string; /** How it was paid, for the note. */ paidHow?: string } = {}) {
+  // 'pets' is the pet kind too (payments-match.ts kindOf).
+  const kinds = [...new Set(items.flatMap(i => i === 'pet' || i === 'pets' ? ['pet', 'pets'] : [i]))];
+  if (!kinds.length) return;
+  const by = o.by ?? 'Guest (stay page)';
+  const how = o.paidHow ?? `by card instead (Stripe ${sessionId.slice(0, 16)}...)`;
+  const gone = await sql`UPDATE upsell_charges SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${by}
+                         WHERE account_id = 1 AND reservation_id = ${reservationId} AND method = 'rc' AND status = 'pending' AND item = ANY(${kinds})
+                           AND id::text <> ${o.except ?? ''}
                          RETURNING claim_id::text AS claim_id, label, amount::float8 AS amount` as { claim_id: string; label: string; amount: number }[];
   for (const c of gone) {
     await sql`INSERT INTO work_updates (account_id, subject, subject_id, kind, body, created_by)
-              VALUES (1, 'claim', ${c.claim_id}, 'note', ${`Paid by card instead (Stripe ${sessionId.slice(0, 16)}...): Resolution Center request cancelled: ${c.label} $${c.amount.toFixed(2)}. If Airbnb shows a payment too, refund one.`}, 'Guest (stay page)')`;
+              VALUES (1, 'claim', ${c.claim_id}, 'note', ${`Paid ${how}: Resolution Center request cancelled: ${c.label} $${c.amount.toFixed(2)}. Do not create it in Airbnb; if Airbnb shows a payment too, refund one.`}, ${by})`;
     await sql`UPDATE claims SET status = 'Dismissed', resolved_on = COALESCE(resolved_on, ${todayIn('America/New_York')}::date) WHERE account_id = 1 AND id::text = ${c.claim_id} AND status = 'Open'`.catch(() => {});
   }
+  return gone.length;
 }
 
 /** For guest-pay.ts: Stripe confirmed something for this stay. */
