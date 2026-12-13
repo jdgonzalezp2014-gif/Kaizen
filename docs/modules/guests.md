@@ -336,6 +336,11 @@ $75 minimum; the arrival guide locked until paid *and* a release time; no fee on
   (general + Vrbo; the Vrbo row answers 403 but goes with its general row), each kept as JSON in `listing_text_changes` (field
   `listingFeeSetting:<id>`) to put back by POST. Bookings already made keep the fee they were charged. Expedia's own setting (added by hand) is
   separate. `insurance_fee` is now only the portal's rate: no longer compared with Hostaway (repo-checks) nor a Missing-data gap.
+- **A listing with no damage protection (owner, 2026-12-13 — CL 1125):** deposit **and** waiver (under 7 nights) set to $0 in the
+  Repository → `protectionOff(p)`: no "Damage protection" step, no waiver/deposit line in the bill, the guest AI says neither is asked.
+  A blank keeps the defaults; only an explicit 0 turns it off. CL 1125 (469625, record cortland_legacy ROW-0002): all four values 0,
+  Hostaway `refundableDamageDeposit` 0 (left Airbnb group B), the notice removed from its 5 Hostaway texts (`listing_text_changes`);
+  `NO_PROTECTION` in description-protection-notice.mjs keeps the notice off it.
 - **Check-in guide coverage (2026-11-23, active units):** The Links 10/10 use a building guide (1xxx → building 1, 4xxx → building 4).
   P2-4217 / P2-4222 had empty records — check-in/out times, guest access, rules, parking, phone, address copied from LP-4212 (same building,
   repo_audit). **No arrival steps:** CL 1125, CL 1446, CL1250, CL1339, CL2260, CL2450 (one shared Cortland guide would cover them — owner

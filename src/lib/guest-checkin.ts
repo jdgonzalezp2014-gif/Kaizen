@@ -43,6 +43,12 @@ export function protectionFor(type: UnitType, o: ProtectionOverride = {}, nights
 }
 
 /**
+ * A listing whose record sets both the deposit and the waiver (under 7 nights) to $0 asks for no damage protection: the
+ * check-in has no protection step (owner, 2026-12-13: CL 1125). A blank keeps the defaults, so only an explicit 0 turns it off.
+ */
+export const protectionOff = (p: Protection) => p.deposit.hold === 0 && p.waiver.base === 0;
+
+/**
  * The record's unit type (Guest portal, migration 110) and protection values — Fees since 2026-11-23 (migration 122):
  * Refundable damage deposit, Damage waiver (`waiver_price`, the base: under 7 nights); `waiver_week` / `waiver_month` when a
  * record sets them. Blanks keep the defaults. `insurance_fee` (the old per-night rate) is no longer read (2026-11-26).
@@ -147,7 +153,7 @@ export function steps(f: Flow, s: GuestStay, p: Protection, now: Date = new Date
   const out: Step[] = [
     { key: 'details', title: 'Your details', sub: 'Confirm who is staying', done: f.details, required: true },
     ...(IDENTITY_STEP_ON ? [{ key: 'identity' as const, title: 'Identity', sub: 'ID and a quick selfie', done: f.identity, required: true }] : []),
-    { key: 'protection', title: 'Damage protection', sub: 'Waiver or deposit', done: protectionDone(f, s), required: true },
+    ...(protectionOff(p) ? [] : [{ key: 'protection' as const, title: 'Damage protection', sub: 'Waiver or deposit', done: protectionDone(f, s), required: true }]),
     { key: 'rules', title: 'House rules', sub: 'Read and agree', done: f.rules, required: true },
     { key: 'extras', title: 'Extras', sub: 'Optional', done: f.extrasSeen, required: false },
   ];
@@ -169,8 +175,8 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 /** What the one payment covers: charges today and a hold that is released after check-out. */
 export function bill(f: Flow, s: GuestStay, p: Protection, now: Date = new Date()): { lines: BillLine[]; today: number; hold: number } {
   const lines: BillLine[] = [];
-  if (f.protection === 'waiver') lines.push({ label: 'Damage waiver', amount: p.waiver.price, kind: 'charge', item: 'waiver', note: `Covers up to $${p.waiver.cap.toLocaleString('en-US')}` });
-  if (f.protection === 'deposit') lines.push({ label: 'Security deposit', amount: p.deposit.hold, kind: 'hold', item: 'deposit', note: 'Held on your card, released after check-out' });
+  if (f.protection === 'waiver' && !protectionOff(p)) lines.push({ label: 'Damage waiver', amount: p.waiver.price, kind: 'charge', item: 'waiver', note: `Covers up to $${p.waiver.cap.toLocaleString('en-US')}` });
+  if (f.protection === 'deposit' && !protectionOff(p)) lines.push({ label: 'Security deposit', amount: p.deposit.hold, kind: 'hold', item: 'deposit', note: 'Held on your card, released after check-out' });
   for (const k of FLOW_EXTRAS) {
     const c = f.extras[k];
     const u = UPSELLS.find(x => x.kind === k);

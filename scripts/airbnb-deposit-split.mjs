@@ -14,7 +14,8 @@ import { getAccessToken } from '../functions/_lib/hostaway.ts';
 
 export const DEPOSIT = 350;
 /** Group B — Hostaway deposit $350 (mandatory on Airbnb). Group A is every other active listing ($0). */
-export const GROUP_B = ['366047', '366041', '586503', '586508', '366052', '608866', '469625', '589742', '462372', '583200', '466736'];
+// 469625 (CL 1125) left group B on 2026-12-13: that listing asks for no deposit at all (owner).
+export const GROUP_B = ['366047', '366041', '586503', '586508', '366052', '608866', '589742', '462372', '583200', '466736'];
 
 const DRY = process.argv.includes('--dry');
 const unq = v => String(v ?? '').replace(/^"|"$/g, '');

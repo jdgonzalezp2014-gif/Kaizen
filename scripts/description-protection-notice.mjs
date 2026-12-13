@@ -26,6 +26,10 @@ const MARK = 'Damage protection: before check-in';
 const FIELDS = ['description', 'homeawayPropertyDescription', 'bookingcomPropertyDescription', 'airbnbSpace', 'airbnbNotes', 'houseRules'];
 const ALWAYS = new Set(['airbnbSpace', 'airbnbNotes', 'houseRules']);   // an empty one does not fall back to `description`
 
+// Listings that ask for no damage protection (deposit and waiver $0 in the Repository): never get the notice.
+// Owner, 2026-12-13: CL 1125 (469625).
+export const NO_PROTECTION = new Set(['469625']);
+
 const DRY = process.argv.includes('--dry');
 const WHO = process.argv.find(a => a.startsWith('--by='))?.slice(5) ?? 'kaizen-script';
 const unq = v => String(v ?? '').replace(/^"|"$/g, '');
@@ -40,7 +44,7 @@ const tally = { changed: 0, already: 0, skipped: 0, failed: 0 };
 
 for (const l of listings) {
   const id = String(l.id);
-  if (!active.has(id)) { tally.skipped++; continue; }
+  if (!active.has(id) || NO_PROTECTION.has(id)) { tally.skipped++; continue; }
   const body = {}, before = {};
   for (const f of FIELDS) {
     const b = String(l[f] ?? '');

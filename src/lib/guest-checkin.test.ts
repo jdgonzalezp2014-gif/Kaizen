@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bill, doorCodeFor, entry, portalFrom, newFlow, doneFlow, nextStep, progress, protectionFor, rulesList, steps, IDENTITY_STEP_ON, flowExtras, arrivalTimes, LATE_ARRIVAL, partyOf, PARTY_MAX, type Flow } from './guest-checkin.ts';
+import { protectionOff, bill, doorCodeFor, entry, portalFrom, newFlow, doneFlow, nextStep, progress, protectionFor, rulesList, steps, IDENTITY_STEP_ON, flowExtras, arrivalTimes, LATE_ARRIVAL, partyOf, PARTY_MAX, type Flow } from './guest-checkin.ts';
 import type { GuestStay } from './guest-portal.ts';
 
 const stay = (o: Partial<GuestStay> = {}): GuestStay => ({
@@ -145,4 +145,13 @@ test('bill: a pet declared in details is charged once, by the house rules\' tier
   // not confirmed yet, or no answer (the booking's own pet is not charged by the page): nothing
   assert.equal(lines(f({ party: { adults: 2, children: 0, infants: 0, pets: 1 } }), stay()).length, 0);
   assert.equal(lines(f({ details: true }), stay({ guest: { name: 'A', email: null, phone: null, adults: 2, children: 0, infants: 0, pets: 1 } })).length, 0);
+});
+
+test('protection off: deposit and waiver both $0 on the record → no protection step and no protection line', () => {
+  const off = protectionFor('apartment', portalFrom({ damage_deposit: 0, waiver_price: '0' }).protection, 10);
+  assert.equal(protectionOff(off), true);
+  assert.equal(protectionOff(protectionFor('apartment', portalFrom({ damage_deposit: 0 }).protection)), false);
+  const s = stay({ channel: 'vrbo' });
+  assert.ok(!steps(newFlow(), s, off).some(x => x.key === 'protection'));
+  assert.deepEqual(bill({ ...newFlow(), protection: 'waiver' }, s, off).lines, []);
 });
