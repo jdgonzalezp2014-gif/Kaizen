@@ -36,6 +36,7 @@ import { ThemeToggle } from '../components/ThemeToggle.tsx';
 import { AccessBox } from '../components/AccessBox.tsx';
 import type { Cleaner } from '../lib/operations.ts';
 import { Icon, ic } from '../components/Icon.tsx';
+import { Modal } from '../components/Modal.tsx';
 import { useUrlState } from '../components/useUrlState.ts';
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -269,6 +270,37 @@ function ConfirmRow({ t, roster, canEdit, onDone }: { t: ToConfirm; roster: Clea
       )}
       {msg && <div className="breach">{ic(msg)}</div>}
     </div>
+  );
+}
+
+/**
+ * The clean an approval belongs to (owner, 2026-12-13: "in the approvals the clean is not seen"), in a pop-up:
+ * the same row the cleaner's page shows the team — done or not, the photos before and after (open), its extras —
+ * read from that one day of the cleaner's page, photos of any age included.
+ */
+export function CleanPeek({ cleaner, cleanKey, date, canEdit, onClose, onChanged }: {
+  cleaner: string; cleanKey: string; date: string; canEdit: boolean; onClose: () => void; onChanged: () => void;
+}) {
+  const [page, setPage] = useState<CrewPage | null>(null);
+  const [err, setErr] = useState('');
+  const load = () => getCrewAdmin(cleaner, date, date, true)
+    .then(r => { if (r.ok && r.page) setPage(r.page); else setErr(r.ok ? `No page for ${cleaner}.` : r.message ?? 'Could not load.'); })
+    .catch(e => setErr(String(e)));
+  useEffect(() => { void load(); }, [cleaner, cleanKey, date]);
+  const c = page?.cleans.find(x => x.key === cleanKey);
+  return (
+    <Modal title={`${cleaner}'s clean`} onClose={onClose}>
+      {err && <p className="banner error">{ic(err)}</p>}
+      {!page && !err && <div className="load-note" role="status"><div className="load-bar" />Loading…</div>}
+      {page && !c && <p className="note">This clean is no longer on {cleaner}'s page (moved to someone else, or taken off).</p>}
+      {page && c && <div className="crew-list">
+        <CleanRow c={c} extras={page.extras.filter(e => e.key === c.key)} today={page.today} extraFrom={page.extraFrom}
+                  fs={page.field?.[c.key]} photos={page.fieldPhotos?.[c.key]} photosOpen
+                  getPhoto={id => crewPhoto(id, { asCleaner: page.cleaner.name })}
+                  mode="team" canEdit={canEdit} act={crewAdminAction} reload={() => { void load(); onChanged(); }} lang="en" />
+        {!page.fieldPhotos?.[c.key]?.length && <p className="note">No photos sent for this clean.</p>}
+      </div>}
+    </Modal>
   );
 }
 
@@ -1063,16 +1095,17 @@ function UpcomingRow({ r, act, reload, tag, lang, ctx, fs, address }: { r: CrewU
 /** How a "not paid" the team set begins (functions/api/crew-admin.ts) — only those can be put back here. */
 const TEAM_VOID = 'not paid by the team — ';
 
-function CleanRow({ c, extras, today, extraFrom, mode, canEdit, act, upload, reload, lang, noExtra = false, fs, quick, photos, getPhoto }: {
+function CleanRow({ c, extras, today, extraFrom, mode, canEdit, act, upload, reload, lang, noExtra = false, fs, quick, photos, getPhoto, photosOpen = false }: {
   c: CrewClean; extras: CrewExtra[]; today: string; extraFrom: string; mode: 'cleaner' | 'team'; canEdit: boolean;
   /** §134: the same small actions as the sections above, on a recent or coming clean of the cleaner's. */ quick?: Quick;
   /** Worked in "Your cleans" above, where its extra is (§134). */ noExtra?: boolean; fs?: CleanFieldState;
   act: Act; upload?: Upload; reload: () => void; lang: Lang;
   /** The team's audit: the clean's photos, seen here instead of in Drive. */
   photos?: { id: string; stage: 'before' | 'after' }[]; getPhoto?: (id: string) => Promise<string>;
+  /** Shown from the start — the approvals' pop-up is opened to see them. */ photosOpen?: boolean;
 }) {
   const tx: Tx = TX[lang];
-  const [seePhotos, setSeePhotos] = useState(false);
+  const [seePhotos, setSeePhotos] = useState(photosOpen);
   const [adding, setAdding] = useState(false);
   const [voiding, setVoiding] = useState(false);
   const [flagOpen, setFlagOpen] = useState(false);

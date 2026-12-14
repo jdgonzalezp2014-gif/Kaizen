@@ -16,7 +16,7 @@ import { Hint } from '../components/Hint.tsx';
 import { Icon, ic } from '../components/Icon.tsx';
 import { PhotoStrip } from '../components/WorkProof.tsx';
 import { TodoList } from '../components/Todos.tsx';
-import { Decide } from './Crew.tsx';
+import { CleanPeek, Decide } from './Crew.tsx';
 
 const day = (d: string) => d.slice(5, 10).replace('-', '/');
 
@@ -42,6 +42,7 @@ export type ApprovalsData = ReturnType<typeof useApprovals>;
 export function Approvals({ canEdit, data }: { canEdit: boolean; data: ApprovalsData }) {
   const { extras, field, err, load, count: n, total } = data;
   const [repair, setRepair] = useState<string | null>(null);
+  const [clean, setClean] = useState<PendingExtra | null>(null);
 
   return (
     <>
@@ -51,7 +52,8 @@ export function Approvals({ canEdit, data }: { canEdit: boolean; data: Approvals
           <Hint label="Approvals">What people outside the team spent or charged, waiting for a person. Nothing is paid or reaches Costs before
             it is approved. A cleaner's extra is paid on the invoice of its clean. A cleaner's purchase is approved by recording it in the
             inventory — which items, to which place — and is paid back with their clean (no clean → Costs' "To pay back"); if they also
-            sent it as an extra, deny that one or it is paid twice. A handyman's charge becomes the repair's cost: on their invoice, and in
+            sent it as an extra, deny that one or it is paid twice. "View the clean" shows the clean an extra is on: done or not, its photos
+            before and after, its other extras. A handyman's charge becomes the repair's cost: on their invoice, and in
             Costs once the repair is done — "Open the repair" shows its photos and the rest of its work. Denied, they read why.</Hint></p>
         {extras === null && !err && <div className="load-note" role="status"><div className="load-bar" />Loading…</div>}
         {extras !== null && !n && <p className="note">Nothing waiting. ✓</p>}
@@ -68,12 +70,15 @@ export function Approvals({ canEdit, data }: { canEdit: boolean; data: Approvals
           ))}
           {(extras ?? []).map(e => (
             <Line key={`x${e.id}`} icon="brush" who={e.cleaner} where={e.unit} at={e.createdAt} amount={e.amount} what={e.description}
-                  kind={`Extra on the clean of ${day(e.date)}`} photos={(e.files ?? []).map(f => ({ name: f.name, url: f.url }))} serve={false}>
+                  kind={`Extra on the clean of ${day(e.date)}`} photos={(e.files ?? []).map(f => ({ name: f.name, url: f.url }))} serve={false}
+                  open={() => setClean(e)} openWord="View the clean">
               {canEdit && <Decide id={e.id} onDone={load} />}
             </Line>
           ))}
         </div>
       </div>
+      {clean && <CleanPeek cleaner={clean.cleaner} cleanKey={clean.key} date={clean.date} canEdit={canEdit}
+                           onClose={() => setClean(null)} onChanged={() => void load()} />}
       {repair && <TodoList today={todayIn('America/New_York')} task={repair} onClose={() => { setRepair(null); void load(); }} />}
     </>
   );

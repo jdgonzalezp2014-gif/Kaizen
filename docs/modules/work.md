@@ -131,6 +131,10 @@ others = activity log), `claims` (case_url, reservation, deleted_at), `hostaway_
   settleRepair per job, note "Approved when #N was closed") or Cancel. A ⚑ flagged job's charges are never approved in bulk.
   The handyman's own "done" is not asked (approval is the team's). *The "Validate pay" sub-task (104) lived a few minutes in
   production: removed by 105 (soft delete + column dropped).*
+- **A cleaner's extra shows its clean (owner, 2026-12-13):** each extra in $ Approvals has **View the clean ›** → `CleanPeek`
+  (Crew.tsx): a Modal with the cleaner's `CleanRow` (team mode) for that one day — `getCrewAdmin(cleaner, date, date, fast)`,
+  which reads photos of any age — done or not, photos before/after open, its other extras (decidable there too).
+  Field purchases with a `cleaningKey` but no to-do don't have it yet (FieldExpense carries no date).
 - **The estimate follows the handyman's price (2026-10-28):** `addFieldExpense`/`decideFieldExpense` (vendor) set
   `cost_estimate` = their charges not denied, only while it still equals what the charges said before (or is empty) — an
   estimate the team typed, or the handyman's own in a request, stays.
