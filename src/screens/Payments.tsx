@@ -3,7 +3,7 @@
  * deposits released or kept, the team's charges and their cancellations, how many online check-ins were completed with
  * which protection, and which listings have Hostaway's refundable deposit on. Server: functions/_lib/payments-desk.ts.
  */
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, Fragment, useContext, useEffect, useMemo, useState } from 'react';
 import { getPayments, paymentAction } from '../api.ts';
 import { money2 } from '../lib/format.ts';
 import { chargesOf, collectedOf, paymentState, PAY_TYPES, periodOf, share, tally, typeOf, type PayState, type PayType, type ProtectionPick } from '../lib/payments-desk.ts';
@@ -38,12 +38,14 @@ export type DeskPayment = GuestPayment & { createdAt: string; followUps: { id: s
 type Charge = { id: string; claim_id: string; reservation_id: string; unit_name: string | null; guest: string | null; label: string; item: string | null; amount: number;
   status: 'pending' | 'paid' | 'cancelled'; method: string; created_by: string; created_at: string; paid_at: string | null; cancelled_at: string | null; cancelled_by: string | null;
   /** The Airbnb request's own link, pasted by the team (131); null = the Resolution Center list. */ rc_url: string | null };
-type Action = { id: string; session_id: string; kind: 'refund' | 'release' | 'capture'; amount: number; reason: string | null; created_by: string; created_at: string;
+type Action = { id: string; session_id: string; kind: 'refund' | 'release' | 'capture' | 'adjust'; amount: number; reason: string | null; created_by: string; created_at: string;
   guest: string | null; unit_name: string | null; livemode: boolean | null };
 type Checkin = { reservationId: string; listingId: string | null; source: string; completedAt: string; pick: ProtectionPick; depositOn: boolean | null };
 type Listing = { id: string; name: string; deposit: number | null; picks: ProtectionPick[] };
 export type Pending = { key: string; reservationId: string; chargeId: string | null; guest: string | null; unit: string | null; what: string;
-  amount: number | null; method: 'rc' | 'card'; since: string; said: boolean; rcUrl?: string | null; claimId?: string | null; types?: PayType[]; lastReminder: { at: string; by: string } | null; draft: string };
+  amount: number | null; method: 'rc' | 'card'; since: string; said: boolean; rcUrl?: string | null; claimId?: string | null; types?: PayType[]; lastReminder: { at: string; by: string } | null; draft: string;
+  /** One item a line (owner, 2026-12-17); an older server sends none. */ lines?: PendLine[]; hold?: number };
+export type PendLine = { item: string | null; label: string; amount: number; was?: number; hold?: boolean; removed?: boolean; line?: number; editable: boolean; dup?: string };
 export interface Overview { days: number | null; payments: DeskPayment[]; pending: Pending[]; charges: Charge[]; actions: Action[]; checkins: Checkin[]; listings: Listing[]; hostawayRead: boolean;
   /** Requests already paid another way, kinds paid twice (payments-match.ts); an older server sends none. */ conflicts?: Conflict[] }
 /** A stay's requests as the CRM card lists them — paid and cancelled too. */
@@ -113,7 +115,7 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
     const on = tally(data.checkins.filter(c => c.depositOn === true).map(c => c.pick));
     const off = tally(data.checkins.filter(c => c.depositOn === false).map(c => c.pick));
     const log = !inState('back') ? [] : [
-      ...data.actions.filter(a => { const p = bySession.get(a.session_id); return !types.size || (p ? hasType(lineTypes(p)) : false); }).map(a => ({ at: a.created_at, what: a.kind === 'refund' ? '↺ Refund' : a.kind === 'release' ? '○ Deposit released' : '✓ Deposit kept',
+      ...data.actions.filter(a => { const p = bySession.get(a.session_id); return !types.size || (p ? hasType(lineTypes(p)) : false); }).map(a => ({ at: a.created_at, what: a.kind === 'refund' ? '↺ Refund' : a.kind === 'release' ? '○ Deposit released' : a.kind === 'adjust' ? '✎ Item changed' : '✓ Deposit kept',
         guest: a.guest, unit: a.unit_name, amount: a.amount, by: a.created_by, why: a.reason, test: a.livemode === false })),
       ...data.charges.filter(c => c.status === 'cancelled' && hasType([chargeType(c)])).map(c => ({ at: c.cancelled_at ?? c.created_at, what: '✕ Charge cancelled',
         guest: c.guest, unit: c.unit_name, amount: c.amount, by: c.cancelled_by ?? '', why: c.label, test: false })),
@@ -367,28 +369,103 @@ export function PendingTable({ rows, canAct, onDone }: { rows: Pending[]; canAct
   const [remind, setRemind] = useState<Pending | null>(null);
   const [check, setCheck] = useState<Pending | null>(null);
   const [drop, setDrop] = useState<Pending | null>(null);
+  const [edit, setEdit] = useState<{ p: Pending; l: PendLine; remove?: boolean } | null>(null);
+  // A stay with more than one thing pending gets its total (an item asked twice counts once).
+  const stayTotal = (id: string) => {
+    const mine = rows.filter(r => r.reservationId === id);
+    if (mine.length < 2) return null;
+    const seen = new Set<string>();
+    let t = 0;
+    for (const r of mine) for (const l of r.lines?.length ? r.lines : [{ item: null, label: r.what, amount: r.amount ?? 0, editable: false } as PendLine]) {
+      if (l.removed || l.hold) continue;
+      if (l.item && l.dup) { if (seen.has(l.item)) continue; seen.add(l.item); }
+      t += l.amount;
+    }
+    // A check-in not priced yet (not opened since 2026-12-17) is not in it: said.
+    return { t: Math.round(t * 100) / 100, partial: mine.some(r => r.amount == null) };
+  };
+  // One stay's rows together, stays in the list's order (newest first).
+  const stays = [...new Set(rows.map(r => r.reservationId))];
+  const order = stays.flatMap(id => rows.filter(r => r.reservationId === id));
   return <>
     <div className="table-wrap">
       <table className="money-table">
-        <thead><tr><th>Since</th><th>Guest</th><th>Unit</th><th>What</th><th className="n">Amount</th><th>How</th><th>Reminded</th>{canAct && <th />}</tr></thead>
-        <tbody>{rows.map(p => (
-          <tr key={p.key}>
+        <thead><tr><th>Since</th><th>Guest</th><th>Unit</th><th>What <Hint>Every item on its own line. <b>Edit</b> sets what this guest pays for it,
+          <b>✕</b> removes it (the guest's page stops asking), <b>Put back</b> returns it to the house rule. A pet fee, waiver, deposit or check-in extra is one
+          item per stay: changing it changes every request that carries it. Only what is not paid can change — refund what is.</Hint></th>
+          <th className="n">Amount</th><th>How</th><th>Reminded</th>{canAct && <th />}</tr></thead>
+        <tbody>{order.map((p, i) => {
+          const total = order[i - 1]?.reservationId !== p.reservationId ? stayTotal(p.reservationId) : null;
+          return <Fragment key={p.key}>
+          {total != null && <tr className="pend-stay"><td colSpan={4}><b>{p.guest ?? 'Guest'}</b> · {p.unit ?? '—'} · stay total</td>
+            <td className="n"><b>{money2(total.t)}</b>{total.partial && <small className="note"> + a check-in not priced yet</small>}</td><td colSpan={canAct ? 3 : 2} /></tr>}
+          <tr>
             <td>{day(p.since)}</td><td><GuestLink name={p.guest} reservationId={p.reservationId} /></td><td>{p.unit ?? '—'}</td>
-            <td>{p.what.replace(/^./, c => c.toUpperCase())}</td>
-            <td className="n">{p.amount != null ? money2(p.amount) : '—'}</td>
+            <td>{p.lines?.length ? <ul className="pend-lines">{p.lines.map((l, j) => (
+                <li key={j} className={l.removed ? 'off' : undefined}>
+                  <span>{l.label}</span>
+                  <span className="n">{l.removed ? <s>{money2(l.was ?? 0)}</s> : <>{l.was != null && <s>{money2(l.was)}</s>} {money2(l.amount)}{l.hold ? ' hold' : ''}</>}</span>
+                  <span className="pend-act">
+                  {l.removed && <small className="note">removed</small>}
+                  {l.dup && <small className="note" title={l.dup}>! asked twice</small>}
+                  {canAct && l.editable && (l.removed
+                    ? <button className="chip sm" onClick={() => setEdit({ p, l })}>Put back</button>
+                    : <><button className="chip sm" onClick={() => setEdit({ p, l })}>Edit</button>
+                       <button className="chip sm" aria-label={`Remove ${l.label}`} title="Remove this item" onClick={() => setEdit({ p, l, remove: true })}>✕</button></>)}
+                  </span>
+                </li>))}</ul>
+              : p.what.replace(/^./, c => c.toUpperCase())}</td>
+            <td className="n">{p.amount != null ? money2(p.amount) : '—'}{p.hold ? <small className="note"> + {money2(p.hold)} hold</small> : null}</td>
             <td>{p.method === 'rc' ? <RcLink url={p.rcUrl} /> : 'Card'}{p.said && <small> · ! says paid — check Airbnb</small>}</td>
             <td>{p.lastReminder ? `${day(p.lastReminder.at)} · ${who(p.lastReminder.by)}` : '—'}</td>
             {canAct && <td>{p.method === 'rc' && p.chargeId && <button className="chip" onClick={() => setCheck(p)}>{p.said ? '! Check…' : 'Check…'}</button>}
               <button className="chip" onClick={() => setRemind(p)}>Remind…</button>
               {p.claimId && <a className="chip" href={`?claim=${encodeURIComponent(p.claimId)}`} target="_blank" rel="noreferrer" title="The case this charge came from">Case ↗</a>}
               <button className="chip" onClick={() => setDrop(p)}>Cancel…</button></td>}
-          </tr>))}</tbody>
+          </tr></Fragment>;
+        })}</tbody>
       </table>
     </div>
     {remind && <RemindDialog p={remind} onClose={() => setRemind(null)} onDone={() => { setRemind(null); onDone(); }} />}
     {drop && <DropDialog p={drop} onClose={() => setDrop(null)} onDone={() => { setDrop(null); onDone(); }} />}
     {check && <RcDialog p={check} onClose={() => setCheck(null)} onDone={() => { setCheck(null); onDone(); }} />}
+    {edit && <ItemDialog {...edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); onDone(); }} />}
   </>;
+}
+
+/**
+ * One item of what a guest owes (owner, 2026-12-17): set its amount, remove it, or put a removed one back. The server applies it
+ * everywhere the item is asked on the stay (charge-items.ts) and notes it on the case.
+ */
+function ItemDialog({ p, l, remove, onClose, onDone }: { p: Pending; l: PendLine; remove?: boolean; onClose: () => void; onDone: () => void }) {
+  const back = !!l.removed;
+  const [amount, setAmount] = useState(String(l.amount || ''));
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const n = remove ? 0 : back ? null : Number(amount);
+  const ok = n === null || (Number.isFinite(n) && n >= 0 && n <= 5000);
+  const go = async () => {
+    setBusy(true); setErr('');
+    const r = await paymentAction({ action: 'adjust-item', reservationId: p.reservationId, item: l.item ?? undefined, amount: n,
+      chargeId: p.chargeId ?? undefined, line: p.chargeId ? l.line : undefined, reason: reason.trim() || undefined }).catch(e => ({ ok: false, message: String(e) }));
+    setBusy(false);
+    if (r.ok) onDone(); else setErr(r.message ?? 'Not saved.');
+  };
+  const title = back ? 'Put back' : remove ? 'Remove' : 'Edit';
+  return (
+    <Modal title={`${title} — ${l.label}`} onClose={onClose}>
+      <p className="note">{p.guest ?? 'Guest'} · {p.unit ?? '—'} · now {back ? `removed (was ${money2(l.was ?? 0)})` : money2(l.amount)}{l.was != null && !back ? ` (rule ${money2(l.was)})` : ''}</p>
+      {!remove && !back && <label className="field">Amount<input type="number" min="0" max="5000" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} autoFocus /></label>}
+      {!back && <label className="field">Why <small className="note">(optional — kept on the case)</small><input value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. waived by the owner, agreed with the guest" /></label>}
+      {p.method === 'rc' && p.chargeId && <small className="note">An Airbnb request already sent must be changed in Airbnb too.</small>}
+      {back && <small className="note">Back to the house rule's amount on the guest's check-in bill.</small>}
+      {err && <p className="banner error">{err}</p>}
+      <div className="row-controls"><span className="rb-spacer" />
+        <button className="chip" disabled={busy} onClick={onClose}>Keep it</button>
+        <button className="primary" disabled={busy || !ok} onClick={go}>{busy ? 'Saving…' : back ? 'Put back' : remove || n === 0 ? `Remove ${l.label}` : `Set ${money2(n ?? 0)}`}</button></div>
+    </Modal>
+  );
 }
 
 const AIRBNB_RC = 'https://www.airbnb.com/resolutions';

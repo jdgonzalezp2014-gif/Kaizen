@@ -629,3 +629,29 @@ the extra charges, and show them in the guest's portal as pending payments."
 - **Screens:** one status language (`PayBadge`, `.pay-st`): green ✓ Paid · blue clock Held on card · amber Pending · red Already paid / Paid twice ·
   grey Cancelled / Refunded / Released / Hold lapsed (row muted, amount struck). Payments shows a red **Needs a look** card above the tabs
   (Cancel request on Already paid). The CRM card shows the conflicts, and the stay's paid and cancelled requests under its payments.
+
+### What a guest owes, one item a line — edit / remove / put back (owner, 2026-12-17) — migration 133
+- **Trigger:** owner: "remove Rekha's pet fee, then fix it so the charges go one by one, with the total and the breakdown to edit or delete
+  each item". Rekha Acharya (P2-4217, res 73321789, arriving 12-17): the pet sweep's RC request #26 / case #47 ($250) AND her check-in bill (pet
+  declared in Who is coming) both asked the pet fee; nothing could waive it on the bill. Done: #26 cancelled, #47 Dismissed, adjustment pet = 0.
+- **Model** (`src/lib/charge-adjust.ts`, tested): `charge_adjustments` (stay + item → amount; 0 = removed). Once-per-stay items (`ADJUSTABLE`:
+  waiver, deposit, pet, the check-in extras) are **one truth**: `bill()` applies `GuestStay.adjust` (loaded in `loadStay`), the Pet extra is not
+  offered when pet = 0 (`petSettled`), the Who is coming note follows it, the pet sweep never opens a removed one, opens a set one at that amount and
+  never re-prices one a person set.
+- **Server** `functions/_lib/charge-items.ts` — `POST /api/payments { action: 'adjust-item', reservationId, item, amount (null = put back), chargeId?, line?, reason? }`:
+  writes the adjustment and changes **every pending request on the stay carrying that item** (a lone Pet fee request, a line of the Airbnb check-in
+  request); other charges (item other / extra-nights…) by `chargeId` only (no put back). A request re-priced → case Requested follows, its Stripe page
+  expired, `session_id` cleared; left at $0 → cancelled + case Dismissed. An open check-in Stripe page (`guest_flows.pay_session` cs_) is expired too.
+  Logged in `guest_payment_actions` kind `adjust` (log tab: "✎ Item changed") + case note. Paid things are not editable (refund).
+- `guest_flows.bill` = the bill as the rules make it (before adjustments), written by `loadStay` when it changes — Pending shows amounts without
+  calling Hostaway. A check-in not opened since 12-17 has none yet ("—", and the stay total says "+ a check-in not priced yet").
+  `upsell_charges.lines` = the Airbnb check-in request's lines (`guest-rc.ts`); older ones show as one line.
+- **Screen:** `PendingTable` (Payments → Pending and the CRM stay card): each row lists its items (label · amount, old one struck · Edit · ✕), removed
+  items struck with **Put back** (a fully removed check-in bill shows only on the stay's own card), "! asked twice" when the same item is asked by two
+  rows, the row total + held deposit, and a **stay total** row when a stay has more than one row (an item asked twice counted once). `ItemDialog`.
+- Tested on Neon branch `test-charge-items-1217` (br-winter-shape-b5j1lfp5, credentials nulled; ask before deleting): 10 checks — breakdown + dup flag,
+  edit pet from the bill moves the RC request and case, deposit hold, remove from the request cancels + dismisses, sweep skip / set amount, put back,
+  Airbnb check-in request line removed → label + amount rewritten, one-off charge edit, bad input refused, every change logged. A screenshot caught a
+  jsonb-null bug (`jsonb_array_length` of a scalar) — fixed.
+- **Limits:** a guest who already completed a Stripe page before the edit pays the old amount (refund the difference); Airbnb requests already
+  sent must be changed in Airbnb by hand; the team-charge tab still only cancels (edit from Pending). SOP #47 next version: `.sop-payments-1217.mjs`.

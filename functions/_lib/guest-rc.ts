@@ -87,9 +87,10 @@ export async function stayRc(sql: SqlFn, env: Env, request: Request): Promise<Re
   const claimId = k!.id;
   await sql`INSERT INTO work_updates (account_id, subject, subject_id, kind, body, created_by) VALUES (1, 'claim', ${claimId}, 'status', 'Claim opened — Open', ${GUEST})`;
   const [row] = await sql`
-    INSERT INTO upsell_charges (account_id, claim_id, reservation_id, unit_id, unit_name, guest, guest_email, need, label, item, amount, nights, hour, method, livemode, created_by)
+    INSERT INTO upsell_charges (account_id, claim_id, reservation_id, unit_id, unit_name, guest, guest_email, need, label, item, amount, nights, hour, method, livemode, created_by, lines)
     VALUES (1, ${claimId}::bigint, ${id}, ${l.listingId || null}, ${l.stay.unitName}, ${guest}, ${l.stay.guest?.email ?? null}, ${need}, ${label},
-            ${checkin ? 'checkin' : kind || 'other'}, ${amount}, ${nights}, ${hour}, 'rc', true, ${GUEST})
+            ${checkin ? 'checkin' : kind || 'other'}, ${amount}, ${nights}, ${hour}, 'rc', true, ${GUEST},
+            ${checkin ? JSON.stringify(lines.map(v => ({ label: v.label, amount: Number(v.amount), item: v.item ?? null, kind: v.kind }))) : null}::jsonb)
     RETURNING id::text AS id` as { id: string }[];
   await saveCaseMoney(sql, claimId, { requested: amount, collectedVia: 'Resolution Center' }, GUEST);
   // The check-in bill carries the pet fee (declared in "Your details"): its own Pet fee request — the sweep's — goes, so it is asked once.

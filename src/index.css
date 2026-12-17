@@ -2849,6 +2849,16 @@ button.link.home-more:hover { background: color-mix(in srgb, var(--accent) 10%, 
 .money-table th.n, .money-table td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .money-table td { vertical-align: top; }
 .money-table select { max-width: 150px; }
+/* Pending, one item a line (2026-12-17): label · amount · edit / remove. */
+.pend-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.pend-lines { min-width: 300px; }
+.pend-lines li { display: grid; grid-template-columns: minmax(7em, 1fr) auto auto; align-items: center; gap: 4px 8px; }
+.pend-lines li > .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pend-lines .pend-act { display: inline-flex; gap: 4px; align-items: center; justify-content: flex-end; white-space: nowrap; }
+.pend-lines s { color: var(--muted); margin-right: 4px; }
+.pend-lines li.off > span { color: var(--muted); }
+.pend-lines .chip.sm { padding: 1px 8px; font-size: 12px; }
+.money-table tr.pend-stay td { background: var(--bg); border-top: 1px solid var(--line-strong); font-size: 13px; }
 .money-in { width: 96px; text-align: right; }
 .seg { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 /* §163: the closed section — its toggle, and (Operations) the switch to the full done log, on one line. */

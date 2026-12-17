@@ -21,7 +21,7 @@ export function cleanAmount(v: unknown): number | null {
   return Number.isFinite(n) && n >= 0 && n <= MAX_ITEM ? r2(n) : null;
 }
 
-export interface AdjLine { label: string; amount: number; item?: string; kind?: string; note?: string }
+export interface AdjLine { label: string; amount: number; item?: string | null; kind?: string; note?: string }
 
 /**
  * The lines after the team's adjustments: an edited item takes its amount (`was` keeps the rule's), a removed one is left out
