@@ -143,7 +143,9 @@ function Details({ stay, flow, save }: S) {
   const [party, setParty] = useState(() => partyOf(flow, stay));
   const cap = stay.maxGuests && stay.maxGuests > 0 ? stay.maxGuests : PARTY_MAX.people;
   const petsOk = !stay.notOffered?.includes('pet');
-  const petCost = party.pets > 0 && !stay.petPaid ? petFee(nights(stay), party.pets) : null;
+  // The team can set or remove the pet fee for this stay (stay.adjust.pet; 0 = waived, nothing is said).
+  const petAdj = stay.adjust?.pet;
+  const petCost = party.pets > 0 && !stay.petPaid && petAdj !== 0 ? petAdj ?? petFee(nights(stay), party.pets) : null;
   return <>
     <section className="card ci-card">
       <div className="ci-from"><span className="ci-eyebrow">From your booking</span>

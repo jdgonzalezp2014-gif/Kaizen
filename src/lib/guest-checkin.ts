@@ -7,6 +7,7 @@
  */
 import { kindOf } from './unit-access.ts';
 import { petFee } from './upsell-charge.ts';
+import { adjustLines } from './charge-adjust.ts';
 import { UPSELLS, nights, APPROVAL_NOTE, needsApproval, priceOf, quote, availability, allowedTime, minutesOf, type Choice, type GuestStay, type UpsellKind } from './guest-portal.ts';
 
 /** Protection values depend on what is rented: a room is not a house (owner, 2026-11-15). Per listing in the Repository. */
@@ -190,8 +191,10 @@ export function bill(f: Flow, s: GuestStay, p: Protection, now: Date = new Date(
   const pets = f.details && f.party ? partyOf(f, s).pets : 0;
   const pf = pets > 0 && !s.petPaid && !s.notOffered?.includes('pet') ? petFee(nights(s), pets) : null;
   if (pf != null) lines.push({ label: pets > 1 ? `Pet fee × ${pets}` : 'Pet fee', amount: pf, kind: 'charge', item: 'pet', note: 'Once per stay, from the house rules' });
-  const sum = (k: BillLine['kind']) => cents(lines.filter(l => l.kind === k).reduce((a, l) => a + l.amount, 0));
-  return { lines, today: sum('charge'), hold: sum('hold') };
+  // The team's adjustments (charge-adjust.ts, owner 2026-12-17): an item edited takes its amount, a removed one leaves the bill.
+  const adj = adjustLines(lines, s.adjust);
+  const sum = (k: BillLine['kind']) => cents(adj.lines.filter(l => l.kind === k).reduce((a, l) => a + l.amount, 0));
+  return { lines: adj.lines, today: sum('charge'), hold: sum('hold') };
 }
 
 /** Which extras the stay can take during check-in (the calendar and the stay length still decide). */

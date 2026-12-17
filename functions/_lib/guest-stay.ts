@@ -22,7 +22,7 @@ import { fireStay } from './guest-outbox.ts';
 import { mirrorTodos } from './inventory.ts';
 import { todayIn } from '../../src/lib/dates.ts';
 import { SAID_PAID } from '../../src/lib/upsell-charge.ts';
-import { doneFlow, doorCodeFor, entry, partyOf, protectionFor, steps, type Flow } from '../../src/lib/guest-checkin.ts';
+import { bill, doneFlow, doorCodeFor, entry, partyOf, protectionFor, steps, type Flow } from '../../src/lib/guest-checkin.ts';
 import { nights, type GuestStay } from '../../src/lib/guest-portal.ts';
 import { cleanFlow, isLive, lockedStay, stayFrom, testReservation } from '../../src/lib/guest-stay.ts';
 
@@ -35,7 +35,7 @@ export async function stayId(ek: string, token: string | null | undefined): Prom
   return m && await verifyGuest(ek, m[1]!, m[2]!) ? m[1]! : null;
 }
 
-type FlowRow = { flow: unknown; identity_ok: boolean; paid_ok: boolean; paid_total: string | null; pay_session: string | null; change_todo: string | null };
+type FlowRow = { flow: unknown; identity_ok: boolean; paid_ok: boolean; paid_total: string | null; pay_session: string | null; change_todo: string | null; bill?: unknown };
 
 export interface Loaded {
   stay: GuestStay; flow: Flow; open: boolean; listingId: string; reservation: Record<string, unknown>; row: FlowRow | null; label: string;
@@ -50,14 +50,16 @@ export async function loadStay(sql: SqlFn, env: Env, id: string, now = new Date(
   const listingId = String(r.listingMapId ?? '');
   const house = listingId ? await guestHouse(sql, listingId, env.ENCRYPTION_KEY, { arrival: str(r.arrivalDate), departure: str(r.departureDate) }) : null;
   if (!house) return 'This home is not set up for online check-in yet — message us and we will help.';
-  const [rows, checkins, petDone] = await Promise.all([
-    sql`SELECT flow, identity_ok, paid_ok, paid_total::text, pay_session, change_todo FROM guest_flows WHERE account_id = 1 AND reservation_id = ${id}` as Promise<FlowRow[]>,
+  const [rows, checkins, petDone, adjRows] = await Promise.all([
+    sql`SELECT flow, identity_ok, paid_ok, paid_total::text, pay_session, change_todo, bill FROM guest_flows WHERE account_id = 1 AND reservation_id = ${id}` as Promise<FlowRow[]>,
     sql`SELECT source FROM guest_checkins WHERE account_id = 1 AND reservation_id = ${id}`.catch(() => []) as Promise<{ source: string }[]>,
     // The pet fee already settled (card, or the Resolution Center received): the check-in bill leaves it out (owner, 2026-12-06).
     (sql`SELECT 1 AS x FROM guest_payments WHERE account_id = 1 AND reservation_id = ${id} AND livemode AND status IN ('paid', 'held') AND lines::text LIKE '%"pet"%'
          UNION ALL SELECT 1 FROM upsell_charges WHERE account_id = 1 AND reservation_id = ${id} AND item = 'pet' AND status = 'paid'
          UNION ALL SELECT 1 FROM claims WHERE account_id = 1 AND reservation_id = ${id} AND category = 'Pet fee' AND received_on IS NOT NULL AND deleted_at IS NULL
          LIMIT 1` as Promise<unknown[]>).catch(() => []),
+    // The team's per-item adjustments (charge-adjust.ts): an item edited or removed for this stay.
+    (sql`SELECT item, amount::float8 AS amount FROM charge_adjustments WHERE account_id = 1 AND reservation_id = ${id}` as Promise<{ item: string; amount: number }[]>).catch(() => []),
   ]);
   let row = rows[0] ?? null;
   // The payment reported by Stripe's webhook while the page was closed (guest_payments is written either way).
@@ -86,15 +88,25 @@ export async function loadStay(sql: SqlFn, env: Env, id: string, now = new Date(
   const doorCode = doorCodeFor(house.lockType, house.guestCode, str(r.doorCode));
   const stay0 = stayFrom(r, house, { checkedIn, doorCode });
   if (!stay0) return 'This reservation has no dates yet — message us and we will help.';
-  const stay = { ...stay0, petPaid: petDone.length > 0 };
+  const adjust = Object.fromEntries(adjRows.map(a => [a.item, Number(a.amount)]));
+  const stay = { ...stay0, petPaid: petDone.length > 0, ...(adjRows.length ? { adjust } : {}) };
   // A stay the team marked as checked in (the Inbox) is done: nothing is asked again.
   const marked = checkins.some(c => c.source === 'team');
   const flow = marked ? { ...doneFlow(), protection: cleanFlow(row?.flow, { identity: true, paid: true }).protection ?? 'waiver' }
     : { ...cleanFlow(row?.flow, { identity: !!row?.identity_ok, paid: !!row?.paid_ok || !!rc?.said, paidTotal: row?.paid_total ? Number(row.paid_total) : rc?.said ? rc.amount : null }), rc };
   // A pet declared in the check-in is on the bill: the Pet extra is not offered again.
-  stay.petSettled = stay.petPaid || (flow.details && !!flow.party && partyOf(flow, stay).pets > 0);
+  // …and a pet fee the team removed is settled too: never offered or charged again on this stay.
+  stay.petSettled = stay.petPaid || adjust.pet === 0 || (flow.details && !!flow.party && partyOf(flow, stay).pets > 0);
   const prot = protectionFor(stay.unitType ?? 'house', stay.protection ?? {}, nights(stay));
   const e = entry(flow, stay, prot, now);
+  // The bill as the rules make it (before the team's adjustments), kept for the team's breakdown (Payments → Pending).
+  if (row && !row.paid_ok && !marked) {
+    const raw = bill(flow, { ...stay, adjust: undefined }, prot, now).lines.map(v => ({ label: v.label, amount: v.amount, kind: v.kind, item: v.item ?? null }));
+    if (JSON.stringify(raw) !== JSON.stringify(row.bill ?? null)) {
+      const job = (sql`UPDATE guest_flows SET bill = ${JSON.stringify(raw)}::jsonb WHERE account_id = 1 AND reservation_id = ${id}` as Promise<unknown>).catch(() => null);
+      if (defer) defer(job); else await job;
+    }
+  }
   const stepsDone = e.open || e.why === 'release';
   if (stepsDone && !checkedIn) {
     // Done = the event the "After online check-in" automations wait for (the door-code message): it runs now.

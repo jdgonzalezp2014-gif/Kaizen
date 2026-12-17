@@ -147,6 +147,23 @@ test('bill: a pet declared in details is charged once, by the house rules\' tier
   assert.equal(lines(f({ details: true }), stay({ guest: { name: 'A', email: null, phone: null, adults: 2, children: 0, infants: 0, pets: 1 } })).length, 0);
 });
 
+test('bill: the team\'s adjustments — an item edited takes its amount, a removed one leaves the bill (charge-adjust.ts)', () => {
+  const declared = f({ details: true, protection: 'deposit', party: { adults: 2, children: 0, infants: 0, pets: 1 }, extras: { welcome: {} } });
+  const items = (s: GuestStay) => bill(declared, s, P, NOW).lines.map(l => [l.item, l.amount]);
+  const base = items(stay());
+  assert.ok(base.some(([i]) => i === 'pet'));
+  // pet removed: off the bill, the rest unchanged
+  assert.deepEqual(items(stay({ adjust: { pet: 0 } })), base.filter(([i]) => i !== 'pet'));
+  // pet set to $50, deposit to $200
+  const b = bill(declared, stay({ adjust: { pet: 50, deposit: 200 } }), P, NOW);
+  assert.equal(b.lines.find(l => l.item === 'pet')!.amount, 50);
+  assert.equal(b.hold, 200);
+  // everything removed → no lines, so no Pay step
+  const none = bill(f({ protection: 'waiver' }), stay({ adjust: { waiver: 0 } }), P, NOW);
+  assert.equal(none.lines.length, 0);
+  assert.equal(steps(f({ protection: 'waiver', details: true, rules: true, extrasSeen: true }), stay({ adjust: { waiver: 0 } }), P, NOW).some(x => x.key === 'pay'), false);
+});
+
 test('protection off: deposit and waiver both $0 on the record → no protection step and no protection line', () => {
   const off = protectionFor('apartment', portalFrom({ damage_deposit: 0, waiver_price: '0' }).protection, 10);
   assert.equal(protectionOff(off), true);

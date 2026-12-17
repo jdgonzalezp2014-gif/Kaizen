@@ -63,6 +63,8 @@ export interface GuestStay {
   petPaid?: boolean;
   /** A pet is settled or declared in the check-in: the Pet extra is not offered again. Set by the server. */
   petSettled?: boolean;
+  /** The team's per-item adjustments (charge-adjust.ts): item → amount, 0 = removed. Applied by `bill()`. Set by the server. */
+  adjust?: Record<string, number>;
 }
 
 /**

@@ -55,15 +55,18 @@ export async function petFeesDue(sql: SqlFn, stays: PetStay[]): Promise<{ stay: 
   if (!cand.length) return [];
   const ids = cand.map(s => s.id);
   // Any Pet fee case at all (whatever its state, even dismissed or deleted: a person decided) — and any pet paid by card.
-  const [cases, paid, inCheckin] = await Promise.all([
+  const [cases, paid, inCheckin, adj] = await Promise.all([
     sql`SELECT DISTINCT reservation_id FROM claims WHERE account_id = 1 AND category = 'Pet fee' AND reservation_id = ANY(${ids})` as unknown as Promise<{ reservation_id: string }[]>,
     sql`SELECT reservation_id FROM guest_payments WHERE account_id = 1 AND status IN ('paid', 'held') AND reservation_id = ANY(${ids}) AND lines::text LIKE '%"pet"%'
         UNION SELECT reservation_id FROM upsell_charges WHERE account_id = 1 AND item = 'pet' AND status IN ('pending', 'paid') AND reservation_id = ANY(${ids})` as unknown as Promise<{ reservation_id: string }[]>,
     // …or a check-in Resolution Center request that already carries the pet fee (guest-rc.ts).
     sql`SELECT reservation_id FROM upsell_charges WHERE account_id = 1 AND item = 'checkin' AND status IN ('pending', 'paid') AND label LIKE '%Pet fee%' AND reservation_id = ANY(${ids})` as unknown as Promise<{ reservation_id: string }[]>,
+    // …and what the team set for the pet on this stay (charge-adjust.ts): removed = never opened; an amount = that amount.
+    (sql`SELECT reservation_id, amount::float8 AS amount FROM charge_adjustments WHERE account_id = 1 AND item = 'pet' AND reservation_id = ANY(${ids})` as unknown as Promise<{ reservation_id: string; amount: number }[]>).catch(() => []),
   ]);
+  const set = new Map(adj.map(a => [a.reservation_id, Number(a.amount)]));
   const skip = new Set([...cases, ...paid, ...inCheckin].map(r => r.reservation_id));
-  return cand.filter(s => !skip.has(s.id)).map(s => ({ stay: s, amount: petFee(s.nights, s.pets)! }));
+  return cand.filter(s => !skip.has(s.id) && set.get(s.id) !== 0).map(s => ({ stay: s, amount: set.get(s.id) ?? petFee(s.nights, s.pets)! }));
 }
 
 /** Which of the day's two looks a moment belongs to (New York): 'am' from 8 AM, 'pm' from 6 PM, none before 8 AM. */
@@ -112,6 +115,9 @@ export async function sweepPetFees(sql: SqlFn, ek: string, opts: { force?: boole
         result.cancelled.push(c.reservation_id);
         continue;
       }
+      // A pet fee the team edited or removed is theirs: the sweep never re-prices it.
+      const [set] = await (sql`SELECT 1 AS x FROM charge_adjustments WHERE account_id = 1 AND reservation_id = ${c.reservation_id} AND item = 'pet'` as Promise<unknown[]>).catch(() => [] as unknown[]);
+      if (set) continue;
       const want = petFee(s.nights, s.pets);
       if (want == null || Math.abs(want - c.amount) < 0.005) continue;
       const [said] = await sql`SELECT 1 AS x FROM work_updates WHERE subject = 'claim' AND subject_id = ${c.claim_id} AND body LIKE ${SAID_PAID + '%'} LIMIT 1`;
