@@ -80,7 +80,7 @@ export async function paymentsOverview(sql: SqlFn, ek: string, period: Period) {
   const raw = creds ? await fetchListingsRaw(creds).catch(() => null) : null;
   const dep = new Map((raw ?? []).map(l => [String(l.id), Number(l.refundableDamageDeposit ?? 0) || 0]));
 
-  const payments = shapePayments(pays, todos);
+  const payments = shapePayments(pays, todos, await refundsOf(sql, pays.map(p => p.session_id)));
 
   const checkins = flows.map(f => ({ reservationId: f.reservation_id, listingId: f.listing_id, source: f.source, completedAt: f.completed_at,
     pick: pickOf(f.protection), depositOn: f.listing_id && raw ? (dep.get(f.listing_id) ?? 0) > 0 : null }));
@@ -96,14 +96,24 @@ export async function paymentsOverview(sql: SqlFn, ek: string, period: Period) {
 
 type TodoRow = { id: string; status: string; description: string };
 
+type RefundRow = { session_id: string; amount: number; reason: string | null; created_at: string; created_by: string };
+/** The refunds logged for these payments (guest_payment_actions), any date. */
+async function refundsOf(sql: SqlFn, ids: string[]): Promise<RefundRow[]> {
+  if (!ids.length) return [];
+  return (sql`SELECT session_id, amount::float8 AS amount, reason, created_at::text AS created_at, created_by FROM guest_payment_actions
+               WHERE account_id = 1 AND kind = 'refund' AND session_id = ANY(${ids}) ORDER BY created_at` as Promise<RefundRow[]>).catch(() => []);
+}
+
 /** Rows as the screens show them: the set-up to-dos, the hold and its last day, what is left to refund. */
-function shapePayments(pays: PayRow[], todos: TodoRow[]) {
+function shapePayments(pays: PayRow[], todos: TodoRow[], refunds: RefundRow[] = []) {
   return pays.map(p => {
     const lines = Array.isArray(p.lines) ? p.lines : [];
     const followUps = todos.filter(t => t.description.includes(p.session_id)).map(t => ({ id: t.id, status: t.status, done: t.status === 'completed' || t.status === 'cancelled' }));
     return {
       id: p.session_id, livemode: p.livemode, reservationId: p.reservation_id, unitId: p.unit_id, unitName: p.unit_name, guest: p.guest,
       lines, amount: Number(p.amount), fee: p.fee == null ? null : Number(p.fee), refunded: Number(p.refunded), status: p.status,
+      // The refunds made from Kaizen (owner, 2026-12-17): an item refunded on its own says "<label>: why" — its line shows it.
+      refunds: refunds.filter(r => r.session_id === p.session_id).map(r => ({ amount: Number(r.amount), reason: r.reason, at: r.created_at, by: r.created_by })),
       paidOn: p.paid_on, createdAt: p.created_at, claimId: p.claim_id, followUps,
       hold: p.status === 'held' ? holdOf(lines) : 0, holdEndsOn: p.status === 'held' ? holdEndsOn(p.created_at) : null,
       refundable: refundable({ status: p.status, amount: Number(p.amount), refunded: Number(p.refunded) }),
@@ -124,7 +134,7 @@ export async function reservationPayments(sql: SqlFn, encryptionKey: string, res
   const charges = await sql`SELECT id::text AS id, claim_id::text AS claim_id, label, item, amount::float8 AS amount, status, method, created_by, created_at::text AS created_at,
                                    paid_at::text AS paid_at, cancelled_at::text AS cancelled_at, cancelled_by
                               FROM upsell_charges WHERE account_id = 1 AND reservation_id = ${reservationId} ORDER BY created_at DESC LIMIT 50`;
-  return { ok: true as const, payments: shapePayments(pays, todos), pending: await pendingFor(sql, encryptionKey, reservationId), charges,
+  return { ok: true as const, payments: shapePayments(pays, todos, await refundsOf(sql, pays.map(p => p.session_id))), pending: await pendingFor(sql, encryptionKey, reservationId), charges,
     conflicts: conflicts(m.payments, m.charges) };
 }
 

@@ -34,7 +34,8 @@ function GuestLink({ name, reservationId }: { name: string | null; reservationId
   }}>{name ?? 'guest'}</a>;
 }
 
-export type DeskPayment = GuestPayment & { createdAt: string; followUps: { id: string; status: string; done: boolean }[]; hold: number; holdEndsOn: string | null; refundable: number };
+export type DeskPayment = GuestPayment & { createdAt: string; followUps: { id: string; status: string; done: boolean }[]; hold: number; holdEndsOn: string | null; refundable: number;
+  /** Refunds made from Kaizen; an older server sends none. */ refunds?: { amount: number; reason: string | null; at: string; by: string }[] };
 type Charge = { id: string; claim_id: string; reservation_id: string; unit_name: string | null; guest: string | null; label: string; item: string | null; amount: number;
   status: 'pending' | 'paid' | 'cancelled'; method: string; created_by: string; created_at: string; paid_at: string | null; cancelled_at: string | null; cancelled_by: string | null;
   /** The Airbnb request's own link, pasted by the team (131); null = the Resolution Center list. */ rc_url: string | null };
@@ -68,7 +69,26 @@ const STATES: { key: PayState | 'all'; label: string }[] = [
 const chargeState = (c: { status: string }): PayState => c.status === 'paid' ? 'done' : c.status === 'pending' ? 'open' : 'back';
 const who = (email: string | null) => email ? email.split('@')[0] : '—';
 
-export type Ask = { kind: 'refund' | 'release' | 'keep'; p: DeskPayment } | { kind: 'cancel-charge'; c: Charge };
+export type Ask = { kind: 'refund' | 'release' | 'keep'; p: DeskPayment; /** One item refunded on its own: its amount and name. */ line?: { label: string; amount: number } } | { kind: 'cancel-charge'; c: Charge };
+
+/**
+ * What a payment paid, one item a line with its amount (owner, 2026-12-17: "the breakdown in the reservation and in payments").
+ * Paid things are never edited: an item is refunded on its own (↺), the refund's reason starts with its name so the line shows it.
+ */
+export function PayLines({ p, canAct, onRefund }: { p: DeskPayment; canAct: boolean; onRefund: (line: { label: string; amount: number }) => void }) {
+  const refunded = (label: string) => (p.refunds ?? []).find(r => r.reason?.startsWith(`${label}:`));
+  return <ul className="pend-lines">{p.lines.map((l, i) => {
+    const back = refunded(l.label);
+    // One item alone: the payment's own Refund… is the same thing.
+    const can = canAct && !l.hold && !back && p.status === 'paid' && p.refundable + 1e-9 >= l.amount && p.lines.filter(x => !x.hold).length > 1;
+    return <li key={i} className={back ? 'off' : undefined}>
+      <span>{l.label}</span>
+      <span className="n">{back ? <s>{money2(l.amount)}</s> : money2(l.amount)}{l.hold ? ' hold' : ''}</span>
+      <span className="pend-act">{back ? <small className="note" title={`${back.reason ?? ''} · ${back.by} · ${back.at.slice(0, 10)}`}>↺ refunded {money2(back.amount)}</small>
+        : can ? <button type="button" className="chip sm" title={`Refund ${l.label} only`} onClick={() => onRefund({ label: l.label, amount: l.amount })}>↺ Refund</button> : null}</span>
+    </li>;
+  })}</ul>;
+}
 
 type Tab = 'payments' | 'pending' | 'charges' | 'log' | 'listings';
 /** Toggle one key in a multi-pick filter (owner, 2026-12-03: "see several things at once"); empty = all. */
@@ -251,7 +271,7 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
                 <tbody>{v.pays.map(p => (
                   <tr key={p.id} className={p.status === 'refunded' || p.status === 'released' ? 'is-void' : undefined}>
                     <td>{p.paidOn}</td><td><GuestLink name={p.guest} reservationId={p.reservationId} /></td><td>{p.unitName ?? '—'}</td>
-                    <td>{p.lines.map(l => `${l.label}${l.hold ? ' (hold)' : ''}`).join(' · ')}</td>
+                    <td><PayLines p={p} canAct={canAct} onRefund={line => setAsk({ kind: 'refund', p, line })} /></td>
                     <td className="n">{money2(p.amount)}{p.refunded > 0 && <small> −{money2(p.refunded)}</small>}</td>
                     <td><PayBadge b={paymentBadge(p.status, p.status === 'held' && !!p.holdEndsOn && p.holdEndsOn < today())} detail={p.holdEndsOn ? `hold ends ${p.holdEndsOn}` : null} />{!p.livemode && <span className="g-pill"> Test</span>}</td>
                     <td>{p.followUps.length ? p.followUps.map(t => <span key={t.id}>{t.done ? '✓' : '!'} #{t.id} {t.done ? 'done' : 'pending'} </span>) : '—'}</td>
@@ -583,7 +603,8 @@ export function ActionDialog({ ask, onClose, onDone }: { ask: Ask; onClose: () =
   const p = ask.kind === 'cancel-charge' ? null : ask.p;
   const target = ask.kind === 'cancel-charge' ? ask.c.id : ask.p.id;
   const max = !p ? 0 : ask.kind === 'refund' ? p.refundable : p.hold;
-  const [amount, setAmount] = useState(String(max || ''));
+  const line = ask.kind !== 'cancel-charge' ? ask.line : undefined;
+  const [amount, setAmount] = useState(String(line ? Math.min(line.amount, max) : max || ''));
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -592,12 +613,14 @@ export function ActionDialog({ ask, onClose, onDone }: { ask: Ask; onClose: () =
   const needsReason = ask.kind === 'refund' || ask.kind === 'keep';
   const ok = (!needsAmount || (n > 0 && n <= max + 1e-9)) && (!needsReason || reason.trim().length > 2);
   const guest = ask.kind === 'cancel-charge' ? ask.c.guest : ask.p.guest;
-  const title = ask.kind === 'refund' ? 'Refund' : ask.kind === 'release' ? 'Release the deposit' : ask.kind === 'keep' ? 'Keep part of the deposit' : 'Cancel the charge';
+  const title = ask.kind === 'refund' ? (line ? `Refund ${line.label}` : 'Refund') : ask.kind === 'release' ? 'Release the deposit' : ask.kind === 'keep' ? 'Keep part of the deposit' : 'Cancel the charge';
   const cta = ask.kind === 'refund' ? `Refund ${money2(n || 0)}` : ask.kind === 'release' ? `Release ${money2(p!.hold)}`
     : ask.kind === 'keep' ? `Keep ${money2(n || 0)}, release ${money2(Math.max(0, max - (n || 0)))}` : `Cancel ${money2(ask.kind === 'cancel-charge' ? ask.c.amount : 0)}`;
   const go = async () => {
     setBusy(true); setErr('');
-    const r = await paymentAction({ action: ask.kind, id: target, amount: needsAmount ? n : undefined, reason: reason.trim() || undefined })
+    // An item refunded on its own: the reason starts with its name, which is how its line knows (PayLines).
+    const why = reason.trim() ? (line ? `${line.label}: ${reason.trim()}` : reason.trim()) : undefined;
+    const r = await paymentAction({ action: ask.kind, id: target, amount: needsAmount ? n : undefined, reason: why })
       .catch(e => ({ ok: false, message: String(e) }));
     setBusy(false);
     if (r.ok) onDone(); else setErr(r.message ?? 'It did not go through.');

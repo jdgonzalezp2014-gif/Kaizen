@@ -2858,6 +2858,7 @@ button.link.home-more:hover { background: color-mix(in srgb, var(--accent) 10%, 
 .pend-lines s { color: var(--muted); margin-right: 4px; }
 .pend-lines li.off > span { color: var(--muted); }
 .pend-lines .chip.sm { padding: 1px 8px; font-size: 12px; }
+.ix-pays .pend-lines { min-width: 0; margin: 4px 0 2px 28px; font-size: 13px; }
 .money-table tr.pend-stay td { background: var(--bg); border-top: 1px solid var(--line-strong); font-size: 13px; }
 .money-in { width: 96px; text-align: right; }
 .seg { display: inline-flex; gap: 4px; flex-wrap: wrap; }

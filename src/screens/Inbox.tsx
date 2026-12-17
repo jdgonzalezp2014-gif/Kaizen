@@ -21,7 +21,7 @@ import { ClaimPop, TodoList } from '../components/Todos.tsx';
 import type { DateStr } from '../lib/dates.ts';
 import { Icon } from '../components/Icon.tsx';
 import { money2 } from '../lib/format.ts';
-import { ActionDialog, PayBadge, PendingTable, type Ask as PayAsk, type DeskPayment, type Pending, type StayCharge } from './Payments.tsx';
+import { ActionDialog, PayBadge, PayLines, PendingTable, type Ask as PayAsk, type DeskPayment, type Pending, type StayCharge } from './Payments.tsx';
 import { chargeBadge, CONFLICT_BADGE, conflictText, type Conflict } from '../lib/payments-match.ts';
 import { BrandMark } from '../components/BrandMark.tsx';
 import { GUEST_EVENT } from '../components/GuestPing.tsx';
@@ -473,7 +473,7 @@ function StayPayments({ reservationId, canRefund, airbnbLink }: { reservationId:
               <IconFlag sm tone={p.status === 'paid' ? 'ok' : p.status === 'held' ? 'info' : undefined}
                 icon={<Icon n={p.status === 'held' ? 'clock' : p.status === 'paid' ? 'check' : 'undo'} />} label={PAY_STATE[p.status]}
                 detail={`${p.paidOn}${p.holdEndsOn ? ` · hold ends ${p.holdEndsOn}` : ''}${p.refunded > 0 ? ` · ${money2(p.refunded)} refunded` : ''}${!p.livemode ? ' · test' : ''}`} />
-              <span>{p.lines.map(l => `${l.label}${l.hold ? ' (hold)' : ''}`).join(' · ')} <b>{money2(p.amount)}</b>
+              <span><b>{money2(p.amount)}</b>
                 {p.refunded > 0 && <small> −{money2(p.refunded)}</small>}
                 {p.followUps.map(t => <IconFlag key={t.id} sm tone={t.done ? 'info' : 'attn'} icon={<Icon n={t.done ? 'done' : 'alert'} />}
                   label={`Set-up #${t.id} ${t.done ? 'done' : 'pending'}`} />)}</span>
@@ -483,6 +483,8 @@ function StayPayments({ reservationId, canRefund, airbnbLink }: { reservationId:
                 {p.refundable > 0 && <button type="button" className="ix-ghost" onClick={() => setAsk({ kind: 'refund', p })}>Refund…</button>}
               </span>}
             </div>
+            {/* The breakdown, one item a line (owner, 2026-12-17), each refundable on its own. */}
+            <PayLines p={p} canAct={canRefund} onRefund={line => setAsk({ kind: 'refund', p, line })} />
           </li>)}
         </ul>
       )}

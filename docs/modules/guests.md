@@ -655,3 +655,7 @@ the extra charges, and show them in the guest's portal as pending payments."
   jsonb-null bug (`jsonb_array_length` of a scalar) — fixed.
 - **Limits:** a guest who already completed a Stripe page before the edit pays the old amount (refund the difference); Airbnb requests already
   sent must be changed in Airbnb by hand; the team-charge tab still only cancels (edit from Pending). SOP #47 next version: `.sop-payments-1217.mjs`.
+- **Paid payments too (owner, same day: "the breakdown should be in the reservation and in Payments"):** `PayLines` (Payments.tsx) lists each
+  item of a payment with its amount — Payments tab "Items" column and the CRM stay card under each payment. Paid items are not edited: with more
+  than one item, each has **↺ Refund** (the refund dialog prefilled with that item's amount; the reason is saved as "<label>: why"), and a line
+  whose refund reason starts with its label shows struck "↺ refunded $X". Payments now carry `refunds` (guest_payment_actions, any date).
