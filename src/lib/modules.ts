@@ -56,9 +56,9 @@ export const MODULES: NavModule[] = [
     { key: 'revenue', label: 'Revenue', tab: 'revenue' },
     { key: 'costs', label: 'Costs', tab: 'costs' },
     { key: 'analytics', label: 'Analytics', tab: 'analytics' }] },
-  { key: 'sales', label: 'Sales & Growth', icon: 'sales', phase: 'Future',
-    plan: ['New properties pipeline', 'Landlord relations'],
-    links: [{ key: 'sales', label: 'Sales & Growth', tab: 'sales' }] },
+  // Owner, 2026-12-19: the pipeline of owners we want to manage for — the module's first screen (it was a planned page).
+  { key: 'sales', label: 'Sales & Growth', icon: 'sales', alwaysSub: true, links: [
+    { key: 'sales', label: 'Pipeline', tab: 'sales' }] },
   { key: 'schedules', label: 'Schedules', icon: 'schedules', phase: 'Future',
     plan: ['Shifts', 'Coverage'],
     links: [{ key: 'schedules', label: 'Schedules', tab: 'schedules' }] },

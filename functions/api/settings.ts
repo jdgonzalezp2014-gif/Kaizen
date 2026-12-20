@@ -225,6 +225,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       await sql`UPDATE accounts SET quo_live = ${body.quoLive} WHERE id = 1`;
     }
 
+    // BNBCalc (sales pipeline's revenue estimates, 2026-12-19): no free endpoint to check a key with — the first estimate does.
+    if (typeof body.bnbcalcApiKey === 'string' && body.bnbcalcApiKey.trim()) {
+      const enc = await encrypt(body.bnbcalcApiKey.trim(), env.ENCRYPTION_KEY);
+      await sql`UPDATE accounts SET bnbcalc_api_key_enc = ${enc} WHERE id = 1`;
+    }
     if (typeof body.jinaApiKey === 'string' && body.jinaApiKey.trim()) {
       const enc = await encrypt(body.jinaApiKey.trim(), env.ENCRYPTION_KEY);
       await sql`UPDATE accounts SET jina_api_key_enc = ${enc} WHERE id = 1`;

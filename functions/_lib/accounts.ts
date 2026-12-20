@@ -25,6 +25,7 @@ export interface Account {
   /** Stripe's webhook signing secret saved (migration 119) — guest payments reach the books even when the page never confirms. */
   hasStripeWebhook: boolean;
   hasJinaKey: boolean;
+  hasBnbcalcKey: boolean;
   hasIngestToken: boolean;
   hasQuoKey: boolean;
   quoFrom: string | null;
@@ -63,6 +64,7 @@ interface AccountRow {
   claude_api_key_enc: string | null;
   stripe_secret_key_enc: string | null;
   jina_api_key_enc: string | null;
+  bnbcalc_api_key_enc: string | null;
   ingest_token_enc: string | null;
   quo_api_key_enc: string | null;
   quo_from: string | null;
@@ -93,7 +95,7 @@ interface AccountRow {
 export async function getAccount(sql: SqlFn, accountId = 1): Promise<Account | null> {
   const rows = await sql`
     SELECT id, name, hostaway_account_id, hostaway_api_key_enc,
-           gemini_api_key_enc, gemini_model, claude_api_key_enc, stripe_secret_key_enc, jina_api_key_enc, ingest_token_enc,
+           gemini_api_key_enc, gemini_model, claude_api_key_enc, stripe_secret_key_enc, jina_api_key_enc, bnbcalc_api_key_enc, ingest_token_enc,
            quo_api_key_enc, quo_from, quo_recipients, quo_live,
            target_net_per_unit, occ_floor_pct, stay_nights,
            fwd_study_days, offline_after_days, cleanings_csv_url, feed_csv_url, allowed_emails,
@@ -116,6 +118,7 @@ export async function getAccount(sql: SqlFn, accountId = 1): Promise<Account | n
     stripePublishableKey: await stripePublishableKey(sql, accountId),
     hasStripeWebhook: await hasStripeWebhook(sql, accountId),
     hasJinaKey: Boolean(r.jina_api_key_enc),
+    hasBnbcalcKey: Boolean(r.bnbcalc_api_key_enc),
     hasIngestToken: Boolean(r.ingest_token_enc),
     hasQuoKey: Boolean(r.quo_api_key_enc),
     quoFrom: r.quo_from,

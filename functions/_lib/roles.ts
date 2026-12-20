@@ -116,6 +116,12 @@ export const PERMISSIONS: Permission[] = [
     { path: '/api/payments', methods: ['GET'] }] },
   { key: 'payments.refund', label: 'Payments — refund a guest, release or keep a deposit, cancel a charge', routes: [
     { path: '/api/payments', methods: ['POST'] }] },
+  // Sales & Growth → Pipeline (owner, 2026-12-19): owners we want to manage for. Seeing the list and working it are two trusts —
+  // the list holds people's phone numbers.
+  { key: 'sales', label: 'Sales pipeline — see owner leads, their stages and history', tab: 'sales', routes: [
+    { path: '/api/sales', methods: ['GET'] }] },
+  { key: 'sales.edit', label: 'Sales pipeline — import leads, log calls, move stages, edit and remove leads', routes: [
+    { path: '/api/sales', methods: ['POST'] }] },
   // SOPs (§92): the library tab, and each screen's "SOPs" button. Drafts are for editors only.
   { key: 'sops', label: 'SOPs — read the procedures and articles', tab: 'sops', routes: [
     { path: '/api/sops', methods: ['GET'] }, { path: '/api/assistant', methods: ['POST'] }] },

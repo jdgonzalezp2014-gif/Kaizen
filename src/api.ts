@@ -11,6 +11,7 @@ export interface Account {
   stripePublishableKey?: string | null;
   hasStripeWebhook?: boolean;
   hasJinaKey: boolean;
+  hasBnbcalcKey?: boolean;
   hasIngestToken: boolean;
   hasQuoKey: boolean; quoFrom: string | null;
   quoRecipients: string[]; quoLive: boolean;

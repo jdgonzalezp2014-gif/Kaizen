@@ -29,6 +29,7 @@ import { TabIcon } from './components/TabIcon.tsx';
 import { Modal } from './components/Modal.tsx';
 import { Icon } from './components/Icon.tsx';
 import { Payments } from './screens/Payments.tsx';
+import { Sales } from './screens/Sales.tsx';
 import { LiveBell } from './components/LiveBell.tsx';
 import { usePhone } from './components/usePhone.ts';
 import { ReportsDialog } from './components/Reports.tsx';
@@ -160,7 +161,7 @@ function CrewShell({ token }: { token: string | null }) {
 }
 
 /** What the server draws when it does not say (it always does): the tabs a role can earn. The menu itself is MODULES. */
-const TABS: Tab[] = ['home', 'units', 'revenue', 'operations', 'repository', 'costs', 'analytics', 'inbox', 'payments', 'sops', 'settings'];
+const TABS: Tab[] = ['home', 'units', 'revenue', 'operations', 'repository', 'costs', 'analytics', 'inbox', 'payments', 'sales', 'sops', 'settings'];
 
 function TeamApp() {
   // Null, not 'units'. Rendering a default tab before the role is known
@@ -373,6 +374,7 @@ function TeamApp() {
                                       canTodos: can(permissions, 'todos') && !!allowed?.includes('operations'),
                                       canClaims: can(permissions, 'todos') && can(permissions, 'claims'), canPayments: true,
                                       canRefund: can(permissions, 'payments.refund') } : undefined} />}
+      {tab === 'sales'    && <Sales canEdit={can(permissions, 'sales.edit')} />}
       {planned && <ModuleSoon mod={planned} />}
 
       {/* The procedures for the screen someone is on (§92), floating bottom right (§96);

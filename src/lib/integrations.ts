@@ -8,6 +8,7 @@ export interface Integration { key: string; name: string; does: string; state: I
 
 export interface IntegrationFlags {
   hasHostawayKey: boolean; hasStripeKey: boolean; hasGeminiKey: boolean; hasClaudeKey: boolean; hasQuoKey: boolean;
+  hasBnbcalcKey?: boolean;
   slack?: boolean | null; drive?: boolean | null;
   /** Guest Services → Inbox: the reply AI is on, or Kaizen really sends to guests (2026-11-16). */
   guestAi?: boolean | null;
@@ -23,6 +24,7 @@ export function integrations(a: IntegrationFlags): Integration[] {
     { key: 'ai', name: 'AI — Gemini & Claude', does: 'Keys, and which AI answers each task — first, second, different; on/off, in order', state: on(a.hasGeminiKey || a.hasClaudeKey), required: false },
     { key: 'quo', name: 'Quo', does: 'SMS alerts to the team, and texts with guests in the Inbox', state: on(a.hasQuoKey), required: false },
     { key: 'guestai', name: 'Guest messages & AI', does: 'Inbox: sending to guests (staged until turned on), the reply AI, the portal address', state: on(a.guestAi), required: false },
+    { key: 'bnbcalc', name: 'BNBCalc', does: 'Revenue estimates for owner leads (Sales & Growth → Pipeline), $0.20 a report', state: on(a.hasBnbcalcKey), required: false },
     { key: 'identity', name: 'Identity verification', does: 'Guest ID + selfie at check-in (Truvi or Stripe Identity — not chosen yet)', state: 'later', required: false },
   ];
 }

@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MODULES, PLANNED_TABS, barLinks, isActive, moduleOf, navFor, whereLabel } from './modules.ts';
 
-const ALL_TABS = ['home', 'units', 'revenue', 'operations', 'repository', 'costs', 'inbox', 'sops', 'settings'];
+const ALL_TABS = ['home', 'units', 'revenue', 'operations', 'repository', 'costs', 'inbox', 'sales', 'sops', 'settings'];
 
 test('an admin sees every module, the planned ones included', () => {
   const nav = navFor(ALL_TABS, ['*']);
   assert.deepEqual(nav.map(m => m.key), MODULES.map(m => m.key));
-  assert.deepEqual(PLANNED_TABS, ['experience', 'sales', 'schedules']);
+  assert.deepEqual(PLANNED_TABS, ['experience', 'schedules']);
 });
 
 test('an operations role sees its doors only — no planned modules, no Setup, no claims shortcut', () => {

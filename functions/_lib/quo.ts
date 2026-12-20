@@ -84,7 +84,7 @@ export async function sendSms(cfg: QuoConfig, rawBody: string): Promise<SendResu
  */
 const HOST = 'https://api.openphone.com/v1';
 
-async function numberId(apiKey: string, from: string): Promise<string | null> {
+export async function numberId(apiKey: string, from: string): Promise<string | null> {
   if (/^PN\w+$/.test(from)) return from;
   const res = await fetch(`${HOST}/phone-numbers`, { headers: { Authorization: apiKey }, signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`QUO returned ${res.status}`);

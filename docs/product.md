@@ -75,3 +75,5 @@ come later for a fully in-page look. Built 2026-11-15 (`functions/_lib/guest-pay
 - 2026-11-23 (guests, the portal's real door): per account — `guest_flows`, the stay link's HMAC. **Hard-wired:** the release time (noon Central
   the day before arrival, `RELEASE_HOUR` / `STAY_TZ`), English guest texts and to-do titles, Cortland's / The Links' building guides (data, not code).
 - 2026-11-27 (guests, pet fee prefill): **Hard-wired:** Kaizen's pet tiers in `petFee` (src/lib/upsell-charge.ts) — another host would need them per account.
+- 2026-12-19 (sales, pipeline): per account — leads, stages, imports. **Hard-wired:** US-only phones (`normalizePhone`), Central "today" (`TZ` in functions/api/sales.ts), the cadence (`CADENCE`, 60-day Nurture), the lost reasons and stage names (src/lib/sales.ts).
+- 2026-12-19 (sales, BNBCalc): per account — the key (Integrations) and the fee % (sales_settings). **Hard-wired:** state TX in the address sent (`cohostBody`), guests = 2 a bedroom + 2.

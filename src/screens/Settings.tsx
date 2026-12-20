@@ -137,6 +137,7 @@ export function Settings() {
     ai: <><GeminiPanel account={account} onSaved={() => void load()} /><AiTasksPanel /></>,
     quo: <AlertsPanel account={account} onSaved={() => void load()} />,
     guestai: <GuestAiPanel />,
+    bnbcalc: <BnbcalcPanel account={account} onSaved={() => void load()} />,
   }} />;
 
   return (
@@ -678,6 +679,35 @@ function GeminiPanel({ account, onSaved }: { account: Account; onSaved: () => vo
         tries on every load and will start working the moment that changes; nothing else on a
         unit card depends on it.</Hint></p>
       <button onClick={() => void save()} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+      {msg && <p className="note">{msg}</p>}
+    </div>
+  );
+}
+
+/** BNBCalc (2026-12-19): the key for the sales pipeline's revenue estimates. Encrypted, never shown again. */
+function BnbcalcPanel({ account, onSaved }: { account: Account; onSaved: () => void }) {
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const save = async () => {
+    setBusy(true); setMsg('');
+    const r = await saveSettings({ bnbcalcApiKey: key || undefined });
+    setBusy(false); setKey('');
+    setMsg(r.ok ? 'Saved. The first estimate on a lead checks it.' : (r.error ?? 'Failed.'));
+    if (r.ok) onSaved();
+  };
+  return (
+    <div className="card">
+      <h2>BNBCalc <Hint>The REST API key from bnbcalc.com → account settings (API). Sales & Growth → Pipeline uses it for a lead's
+        co-hosting analysis: projected revenue, nightly rate, occupancy, comparables and a report link to show the owner. BNBCalc
+        charges $0.20 per report created (failed calls are free); there is no monthly fee. Our management fee % is set in the
+        Pipeline's Outreach settings.</Hint></h2>
+      <label>
+        API key {account.hasBnbcalcKey && <span className="ok-tag">one is stored</span>}
+        <input type="password" value={key} onChange={e => setKey(e.target.value)}
+               placeholder={account.hasBnbcalcKey ? 'stored — type to replace' : 'BNBCalc API key'} />
+      </label>
+      <button onClick={() => void save()} disabled={busy || !key.trim()}>{busy ? 'Saving…' : 'Save'}</button>
       {msg && <p className="note">{msg}</p>}
     </div>
   );

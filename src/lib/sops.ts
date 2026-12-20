@@ -99,6 +99,7 @@ export const FEATURES: { key: string; label: string; tab: string; view?: string;
   { key: 'inbox', label: 'Guest Services · Inbox', tab: 'inbox', section: 'guest' },
   // Guest Services → Payments (2026-11-26).
   { key: 'payments', label: 'Guest Services · Payments', tab: 'payments', section: 'finance' },
+  { key: 'sales', label: 'Sales & Growth · Pipeline', tab: 'sales', section: 'guest' },
   { key: 'settings', label: 'Settings', tab: 'settings', section: 'systems' }
 ];
 export const FEATURE_KEYS = new Set(FEATURES.map(f => f.key));
