@@ -69,6 +69,16 @@ test('the plan of a stay: planned, due inside the grace, missed after it, and ne
   assert.deepEqual(stayWindow([tpl({ offsetHours: 72 })], '2026-11-16'), { from: '2026-11-12', to: '2026-11-20' });
 });
 
+test('"At booking" waits for a request to be accepted: due for 72 h after the request came in, then missed', () => {
+  const tz = 'America/Chicago', w = [tpl({ trigger: 'booked', offsetHours: 0 })];
+  // Esther, Amber Valley: request 2026-12-20 14:52 UTC, accepted a day or more later.
+  const req = { ...stay, arrival: '2026-12-26', departure: '2027-01-05', bookedAt: '2026-12-20T14:52:43Z', status: 'modified' };
+  const at = (iso: string) => planFor(req, w, [], new Date(iso), tz).map(p => p.state);
+  assert.deepEqual(at('2026-12-22T19:00:00Z'), ['due']);
+  assert.deepEqual(at('2026-12-23T15:00:00Z'), ['missed']);
+  assert.deepEqual(planFor({ ...req, status: 'pending' }, w, [], new Date('2026-12-20T15:00:00Z'), tz), []);
+});
+
 test('one timeline: the channel\'s copy of a sent message wins, staged and scheduled rows stay', () => {
   const channel = [msg({ id: 'a' }), msg({ id: 'b', incoming: false, body: 'Hello  Ana', status: 'sent', at: '2026-11-16T10:05:00Z' })];
   const ours = [msg({ id: 'o1', incoming: false, body: 'Hello Ana', status: 'sent', ours: true, at: '2026-11-16T10:05:01Z' }),

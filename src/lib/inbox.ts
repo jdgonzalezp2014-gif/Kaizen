@@ -490,6 +490,13 @@ export interface Planned { templateId: string; name: string; channel: Channel; a
 
 /** A message is still worth sending this long after its moment; later, it is "missed" and left alone. */
 export const GRACE_HOURS = 6;
+/**
+ * "At booking" gets longer: Hostaway's `reservationDate` is when a booking REQUEST arrived, and the stay only turns
+ * confirmed when the host accepts — Airbnb gives a day for that. With 6 hours, every request accepted later lost its
+ * Welcome (Esther, Amber Valley, 2026-12-22). Three days covers any channel's request window without reaching back to
+ * stays booked long ago (each template still goes once per stay).
+ */
+export const BOOKED_GRACE_HOURS = 72;
 
 /**
  * The automatic messages of one stay: each active template with a trigger, when it goes, and what became of it.
@@ -513,7 +520,7 @@ export function planFor(s: Stay, templates: Template[], log: { templateId: strin
     const late = now.getTime() - at.getTime();
     const unneeded = stopped || (unmet && late >= 0);
     out.push({ templateId: t.id, name: t.name, channel: t.channel, at: at.toISOString(),
-      state: done ? done.status : unneeded ? 'skipped' : late < 0 ? 'planned' : late <= GRACE_HOURS * 3_600_000 ? 'due' : 'missed' });
+      state: done ? done.status : unneeded ? 'skipped' : late < 0 ? 'planned' : late <= (t.trigger === 'booked' ? BOOKED_GRACE_HOURS : GRACE_HOURS) * 3_600_000 ? 'due' : 'missed' });
   }
   return out.sort((a, b) => (a.at ?? '9') < (b.at ?? '9') ? -1 : 1);
 }

@@ -239,6 +239,12 @@ export const SAMPLE_RULES = [
  * a smart lock → the reservation's own Hostaway code, else the record's "Guest check-in code" (Preston: Hostaway has none);
  * fob / keys → no code, the guide's steps are the way in. No lock type → whatever code exists.
  */
+/** Access Fob / Keys houses have no guest door code by design: the guide's steps (lockbox) are the way in. */
+export function noDoorCode(lockType: string | null | undefined): boolean {
+  const k = kindOf(String(lockType ?? '').trim() || null);
+  return k === 'fob' || k === 'keys';
+}
+
 export function doorCodeFor(lockType: string | null | undefined, guestCode: string | null | undefined, reservationCode: string | null | undefined): string | null {
   const t = (v: string | null | undefined) => { const x = String(v ?? '').trim(); return x && !/^none$/i.test(x) ? x : null; };
   const k = kindOf(t(lockType));

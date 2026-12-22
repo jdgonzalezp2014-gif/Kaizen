@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { protectionOff, bill, doorCodeFor, entry, portalFrom, newFlow, doneFlow, nextStep, progress, protectionFor, rulesList, steps, IDENTITY_STEP_ON, flowExtras, arrivalTimes, LATE_ARRIVAL, partyOf, PARTY_MAX, type Flow } from './guest-checkin.ts';
+import { protectionOff, bill, doorCodeFor, noDoorCode, entry, portalFrom, newFlow, doneFlow, nextStep, progress, protectionFor, rulesList, steps, IDENTITY_STEP_ON, flowExtras, arrivalTimes, LATE_ARRIVAL, partyOf, PARTY_MAX, type Flow } from './guest-checkin.ts';
 import type { GuestStay } from './guest-portal.ts';
 
 const stay = (o: Partial<GuestStay> = {}): GuestStay => ({
@@ -100,6 +100,14 @@ test('doorCodeFor: smart lock → reservation code, else the Repository code; fo
   assert.equal(doorCodeFor('Keys', null, '7731'), null);
   assert.equal(doorCodeFor('None', null, null), null);
   assert.equal(doorCodeFor(null, ' ', '4821'), '4821');
+});
+
+test('noDoorCode: only fob / keys houses go without a code by design', () => {
+  assert.equal(noDoorCode('Access Fob'), true);
+  assert.equal(noDoorCode('Keys'), true);
+  assert.equal(noDoorCode('Schlage Smart Lock'), false);
+  assert.equal(noDoorCode('Yale Smart Lock'), false);
+  assert.equal(noDoorCode(null), false);
 });
 
 test('portalFrom: blank Unit type falls back to Property type', () => {

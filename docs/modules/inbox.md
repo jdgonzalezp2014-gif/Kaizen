@@ -52,6 +52,8 @@ need `todos` (the same `/api/todos` create as everywhere — the Hostaway task m
   (`failed|staged → scheduled`) before sending, so two clicks send once.
 - **Automatic templates go once per stay** (unique index), only for confirmed bookings (`new`, `modified`), inside a
   6-hour grace after their moment (`GRACE_HOURS`) — a stay booked after the moment has passed is `missed`, not sent late.
+  **"At booking" gets 72 h (`BOOKED_GRACE_HOURS`, 2026-12-22):** `reservationDate` is when a booking *request* arrived; it turns
+  confirmed only when accepted (Airbnb: within a day), so with 6 h every accepted request lost its Welcome (Esther, Amber Valley).
 - A message with an unfilled `{{blank}}` is refused (`{{portal_link}}` is empty until the portal address is set).
 - **"Needs reply" = the guest wrote last** (`lastIncoming`), not Hostaway's unread flag (42 of 50 were "unread" there).
 - The list's preview of a Hostaway automated message is the raw template; the guest got it filled (`plain()` fills the
@@ -78,7 +80,9 @@ need `todos` (the same `/api/todos` create as everywhere — the Hostaway task m
   index makes them harmless together. An automatic row whose booking is no longer confirmed at send time is `cancelled`, not sent.
 - **House blanks** (`door_code`, `wifi_network`, `wifi_password`, `address`) are filled only on the server, only in automations
   (`houseVars`): door code = `doorCodeFor(lock type, Repository guest code, the reservation's Hostaway `doorCode`)` — the portal's rule.
-  No value → the row is `failed` with the reason (never a blank code). The reply box refuses them. A sent code is in `guest_messages.body`.
+  No value → the row is `failed` with the reason (never a blank code) — **except Access Fob / Keys houses (`noDoorCode`, 2026-12-22):**
+  no code by design there (the P2 apartments; Schlage houses get Hostaway's code), so the row is written `cancelled` with
+  `created_by = 'kaizen'` and "Not needed: …" — out of the thread, never retried. 60+ P2 stays had landed `failed` before. The reply box refuses them. A sent code is in `guest_messages.body`.
 - **Recipes open paused**, and a new automation that needs a 117 column is inserted paused and switched on only once those are stored —
   with sending on, an automation that silently became "all listings, always" would message every guest.
 - **Tabs** (`threadTabs`, `tabOf`): All · the booking channel (only for Airbnb/Vrbo/Booking/Expedia or when the thread has channel

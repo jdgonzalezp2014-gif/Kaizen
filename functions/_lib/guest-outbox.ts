@@ -25,7 +25,7 @@ import { fetchConversationOf, fetchMessages, replyType, sendMessage } from './ho
 import { sendSms } from './quo.ts';
 import { guestHouse } from '../api/guest-guide.ts';
 import { addDays, daysBetween, todayIn, type DateStr } from '../../src/lib/dates.ts';
-import { doorCodeFor } from '../../src/lib/guest-checkin.ts';
+import { doorCodeFor, noDoorCode } from '../../src/lib/guest-checkin.ts';
 import { GRACE_HOURS, HOUSE_VARS, condsOf, fill, hostawayIso, isConfirmed, linkBySms, paidOf, vrboSplit, planFor, signedOf, portalLink, stayWindow, varsFor,
   type Channel, type MsgStatus, type Stay, type Template, type ThreadMsg, type Trigger, type Via } from '../../src/lib/inbox.ts';
 
@@ -125,7 +125,7 @@ export async function checkinsOf(sql: SqlFn, reservationIds: string[]): Promise<
  * the reservation's own code in Hostaway for a smart lock, else the Repository's guest code — the same rule the guest
  * portal shows it by (`doorCodeFor`) — plus the house's Wi-Fi and address. Read only when the text names one.
  */
-export async function houseVars(sql: SqlFn, creds: HostawayCredentials, body: string, stay: Pick<Stay, 'reservationId' | 'listingId'>): Promise<Record<string, string | null>> {
+export async function houseVars(sql: SqlFn, creds: HostawayCredentials, body: string, stay: Pick<Stay, 'reservationId' | 'listingId'>): Promise<{ [k: string]: string | null | boolean | undefined; noDoor?: boolean }> {
   const wanted = HOUSE_VARS.filter(k => new RegExp(`\\{\\{\\s*${k}\\s*\\}\\}`, 'i').test(body));
   if (!wanted.length || !stay.listingId) return {};
   const [house, detail] = await Promise.all([
@@ -136,6 +136,8 @@ export async function houseVars(sql: SqlFn, creds: HostawayCredentials, body: st
   return {
     door_code: wanted.includes('door_code') ? doorCodeFor(house?.lockType, house?.guestCode, text(detail?.doorCode)) : null,
     wifi_network: house?.guide?.wifi?.network ?? null, wifi_password: house?.guide?.wifi?.password ?? null, address: house?.guide?.address ?? null,
+    // Fob / keys houses never have a code: a door-code message there is not needed, not failed (createDue).
+    ...(wanted.includes('door_code') && noDoorCode(house?.lockType) ? { noDoor: true } : {}),
   };
 }
 
@@ -254,13 +256,19 @@ async function createDue(sql: SqlFn, env: Env, creds: HostawayCredentials, s: St
   for (const p of planFor(s, templates, log, now, GUEST_TZ)) {
     if (p.state !== 'due' || used >= room || !p.at) continue;
     const t = templates.find(x => x.id === p.templateId)!;
-    const house = await houseVars(sql, creds, t.body, s).catch(() => ({}));
+    const { noDoor, ...house } = await houseVars(sql, creds, t.body, s).catch(() => ({} as { noDoor?: boolean })) as Record<string, string | null> & { noDoor?: boolean };
     const f = fill(t.body, varsFor(s, await portalFor(sql, env.ENCRYPTION_KEY, s.reservationId), undefined, house));
-    const why = f.missing.length ? `Not sent: no value for ${f.missing.map(m => `{{${m}}}`).join(', ')}.` : null;
-    const [row] = await sql`INSERT INTO guest_messages (account_id, reservation_id, listing_id, channel, body, status, send_at, template_id, source, error)
-                            VALUES (1, ${s.reservationId}, ${s.listingId}, ${t.channel}, ${f.text}, ${why ? 'failed' : 'scheduled'}, ${p.at}, ${t.id}, 'auto', ${why})
+    // An Access Fob / Keys house has no door code by design (the guide's steps are the way in): the message is not
+    // needed there. Written once as a quiet 'cancelled' row (created_by set → kept out of the thread, like a hold) so the
+    // clock stops asking — it used to land 'failed' on every P2 apartment stay (2026-12-22, 60+ rows).
+    const skip = noDoor && f.missing.includes('door_code');
+    const why = skip ? 'Not needed: this house has no door code (Access Fob / keys) — the guide\'s steps are the way in.'
+      : f.missing.length ? `Not sent: no value for ${f.missing.map(m => `{{${m}}}`).join(', ')}.` : null;
+    const [row] = await sql`INSERT INTO guest_messages (account_id, reservation_id, listing_id, channel, body, status, send_at, template_id, source, error, created_by)
+                            VALUES (1, ${s.reservationId}, ${s.listingId}, ${t.channel}, ${f.text}, ${skip ? 'cancelled' : why ? 'failed' : 'scheduled'}, ${p.at}, ${t.id}, 'auto', ${why}, ${skip ? 'kaizen' : null})
                             ON CONFLICT DO NOTHING RETURNING id::text AS id` as { id: string }[];
     if (!row) continue;
+    if (skip) continue;
     out.created++; used++;
     if (why) out.failed++;
     else count(out, (await deliver(sql, env, { id: row.id, reservation_id: s.reservationId, conversation_id: null, channel: t.channel, body: f.text, attempts: 0, source: 'auto' })).status);
