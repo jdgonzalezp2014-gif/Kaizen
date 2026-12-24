@@ -142,7 +142,9 @@ export async function reservationPayments(sql: SqlFn, encryptionKey: string, res
                                    paid_at::text AS paid_at, cancelled_at::text AS cancelled_at, cancelled_by
                               FROM upsell_charges WHERE account_id = 1 AND reservation_id = ${reservationId} ORDER BY created_at DESC LIMIT 50`;
   return { ok: true as const, payments: shapePayments(pays, todos, await refundsOf(sql, pays.map(p => p.session_id))), pending: await pendingFor(sql, encryptionKey, reservationId), charges,
-    conflicts: conflicts(m.payments, m.charges), deposits: await depositsOf(sql, reservationId) };
+    conflicts: conflicts(m.payments, m.charges), deposits: await depositsOf(sql, reservationId),
+    // A card the check-in saved in Stripe (137) — only that there is one: Kaizen keeps no card details.
+    cardSaved: ((await (sql`SELECT 1 FROM guest_cards WHERE account_id = 1 AND reservation_id = ${reservationId} LIMIT 1` as Promise<unknown[]>).catch(() => [])).length > 0) };
 }
 
 export interface Pending {

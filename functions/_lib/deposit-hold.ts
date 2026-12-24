@@ -1,8 +1,9 @@
 /**
  * The security deposit, held when it protects the check-out (owner, 2026-12-24; plan in src/lib/deposit-hold.ts).
  *
- *  saveDepositCard — the online check-in's Checkout saved the card (Stripe customer + payment method; Kaizen keeps only
- *                    their ids): one `deposit_holds` row, scheduled; placed at once when its day is already here.
+ *  saveGuestCard   — every real online check-in saves the card (owner: the waiver covers accidental damage only); Stripe
+ *                    keeps it, Kaizen only the ids (guest_cards). With the deposit: one `deposit_holds` row, scheduled; placed at once
+ *                    when its day is already here.
  *  placeHold       — off-session, manual-capture PaymentIntent for the deposit. Hostaway is read first: a cancelled
  *                    booking is never held, moved dates move the plan. Refused (declined, the bank wants the guest to
  *                    confirm) → 'failed' + an urgent to-do for the team; the stay card shows why.
@@ -36,10 +37,10 @@ type SessionLike = { id: string; livemode: boolean; mode?: string; customer?: st
   payment_intent: { payment_method?: string | { id: string } | null } | string | null; metadata: Record<string, string> | null;
   customer_details?: { name?: string | null } | null };
 
-export async function saveDepositCard(sql: SqlFn, key: string, s: SessionLike, ek?: string): Promise<void> {
+/** The card a check-in saved → guest_cards (ids only), then the deposit's hold scheduled when there is one. */
+export async function saveGuestCard(sql: SqlFn, key: string, s: SessionLike, ek?: string): Promise<void> {
   const m = s.metadata ?? {};
-  const amount = Number(m.deposit);
-  if (!(amount > 0) || !s.customer) return;
+  if (!s.customer) return;
   let pm: string | null = null;
   if (s.mode === 'setup' && s.setup_intent) pm = (await stripeCall<{ payment_method: string | null }>(key, 'GET', `/setup_intents/${s.setup_intent}`)).payment_method;
   else if (s.payment_intent && typeof s.payment_intent === 'object') {
@@ -47,11 +48,16 @@ export async function saveDepositCard(sql: SqlFn, key: string, s: SessionLike, e
     pm = typeof v === 'string' ? v : v?.id ?? null;
   }
   if (!pm) return;
+  await sql`INSERT INTO guest_cards (account_id, source_session, reservation_id, livemode, customer, payment_method)
+            VALUES (1, ${s.id}, ${m.reservation ?? null}, ${s.livemode}, ${s.customer}, ${pm})
+            ON CONFLICT (account_id, source_session) DO NOTHING`;
+  const amount = Number(m.deposit);
+  if (!(amount > 0) || !m.reservation) return;
   const plan = DAY.test(m.arrival ?? '') && DAY.test(m.departure ?? '') ? holdPlan(m.arrival!, m.departure!, today())
-    : { holdOn: today(), releaseOn: addDays(today(), 2) };  // a demo payment: no stay behind it
+    : { holdOn: today(), releaseOn: addDays(today(), 2) };  // dates unknown: placePlan re-reads Hostaway before holding
   const [row] = await sql`
     INSERT INTO deposit_holds (account_id, source_session, reservation_id, unit_id, unit_name, guest, livemode, amount, customer, payment_method, hold_on, release_on)
-    VALUES (1, ${s.id}, ${m.reservation ?? null}, ${m.unit ?? null}, ${m.unit_name ?? null}, ${m.guest ?? s.customer_details?.name ?? null}, ${s.livemode},
+    VALUES (1, ${s.id}, ${m.reservation}, ${m.unit ?? null}, ${m.unit_name ?? null}, ${m.guest ?? s.customer_details?.name ?? null}, ${s.livemode},
             ${amount}, ${s.customer}, ${pm}, ${plan.holdOn}, ${plan.releaseOn})
     ON CONFLICT (account_id, source_session) DO NOTHING
     RETURNING id::text AS id, reservation_id, unit_id, unit_name, guest, livemode, amount::float8 AS amount, customer, payment_method,

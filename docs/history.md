@@ -4759,5 +4759,6 @@ returning the deposit and $420 of extras, while Kaizen still said "held". Owner:
 cannot (extended authorisation needs IC+ pricing; `disabled` on every charge), so: Stripe keeps the card (Kaizen only the ids, PCI stays with
 Stripe), the extras are charged at once, and the deposit is held off-session when it protects the check-out — one hold a stay, no renewals
 (chosen over renewing every 6 days: the guest would see two holds for a moment). Released 2 days after check-out unless a damage case is open.
-Lapses are logged on the stay and their extras go back to Pending; for the three lost, the owner: "we send a message" (Remind…, a person sends).
-
+Lapses are logged on the stay and their extras go back to Pending; for the three lost, the owner: "we send a message" (Remind…, a person sends). Same day, the owner: save the card on every check-in, waiver included (the waiver is for accidental damage; bigger or intentional
+damage may still be charged); show only "Secure payment", the rest (Stripe keeps the card under its privacy policy, we keep no payment
+details) behind the "?"; no Slack for now.

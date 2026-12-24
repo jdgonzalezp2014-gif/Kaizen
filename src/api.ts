@@ -321,7 +321,7 @@ export const getPayments = (period: { days: number } | { from: string; to: strin
 export const getStayPayments = (reservationId: string) =>
   call<{ ok: true; payments: import('./screens/Payments.tsx').DeskPayment[]; pending: import('./screens/Payments.tsx').Pending[];
     /** Older servers send neither. */ charges?: import('./screens/Payments.tsx').StayCharge[]; conflicts?: import('./lib/payments-match.ts').Conflict[];
-    deposits?: import('./screens/Payments.tsx').Deposit[] } | { ok: false; message?: string }>(`/api/payments?reservation=${encodeURIComponent(reservationId)}`);
+    deposits?: import('./screens/Payments.tsx').Deposit[]; cardSaved?: boolean } | { ok: false; message?: string }>(`/api/payments?reservation=${encodeURIComponent(reservationId)}`);
 export const paymentAction = (body: { action: 'refund' | 'release' | 'keep' | 'cancel-charge' | 'remind' | 'rc-received' | 'rc-not-there' | 'rc-link' | 'dismiss' | 'adjust-item'; id?: string; amount?: number | null; reason?: string;
   reservationId?: string; body?: string; what?: string; url?: string; item?: string; chargeId?: string; line?: number }) =>
   call<{ ok: boolean; message?: string; sent?: boolean; note?: string | null }>('/api/payments', { method: 'POST', body: JSON.stringify(body) });

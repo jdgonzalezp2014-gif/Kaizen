@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { depositConsent, holdError, holdPlan } from './deposit-hold.ts';
+import { cardConsent, holdError, holdPlan } from './deposit-hold.ts';
 
 test('a short stay is held from the arrival day, released two days after check-out', () => {
   assert.deepEqual(holdPlan('2026-12-26', '2026-12-29', '2026-12-24'), { holdOn: '2026-12-26', releaseOn: '2026-12-31' });
@@ -15,9 +15,9 @@ test('a check-in done during the stay holds today', () => {
   assert.deepEqual(holdPlan('2026-12-20', '2026-12-25', '2026-12-24'), { holdOn: '2026-12-24', releaseOn: '2026-12-27' });
 });
 
-test('the guest reads when the hold is placed', () => {
-  assert.match(depositConsent(350, { holdOn: '2026-12-26', releaseOn: '2026-12-31' }), /\$350 security deposit: we place it as a temporary hold on 2026-12-26/);
-  assert.match(depositConsent(350, null), /temporary hold \(nothing is charged\)/);
+test('the guest reads why the card is saved, in one line', () => {
+  assert.equal(cardConsent(350, { holdOn: '2026-12-26', releaseOn: '2026-12-31' }), 'Your card is saved securely by Stripe for the $350 deposit: a hold on 2026-12-26, nothing charged, released after check-out.');
+  assert.match(cardConsent(0, null), /only for damage the waiver does not cover/);
 });
 
 test('off-session errors in words', () => {

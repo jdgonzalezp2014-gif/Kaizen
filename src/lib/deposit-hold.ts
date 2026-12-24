@@ -23,12 +23,15 @@ export function holdPlan(arrival: DateStr, departure: DateStr, today: DateStr): 
   return { holdOn, releaseOn: addDays(departure, RELEASE_AFTER) };
 }
 
-/** What the guest reads before saving the card (Stripe Checkout's note above the button) — the consent for the later hold. */
-export function depositConsent(amount: number, plan: HoldPlan | null): string {
-  const $ = `$${amount.toFixed(2).replace(/\.00$/, '')}`;
-  return plan
-    ? `Your card is saved for the ${$} security deposit: we place it as a temporary hold on ${plan.holdOn} (nothing is charged) and release it after check-out unless damage is reported.`
-    : `Your card is saved for the ${$} security deposit: a temporary hold (nothing is charged), released after check-out unless damage is reported.`;
+/**
+ * The one line the guest reads above Stripe's button when the card is saved (owner, 2026-12-24: only what is needed;
+ * the full terms are behind the portal's "?"). Every check-in saves it: the deposit's hold, or damage the waiver
+ * does not cover (intentional, or above its limit).
+ */
+export function cardConsent(deposit: number, plan: HoldPlan | null): string {
+  if (!(deposit > 0)) return 'Your card is saved securely by Stripe, only for damage the waiver does not cover.';
+  const $ = `$${deposit.toFixed(2).replace(/\.00$/, '')}`;
+  return `Your card is saved securely by Stripe for the ${$} deposit: a hold${plan ? ` on ${plan.holdOn}` : ''}, nothing charged, released after check-out.`;
 }
 
 /** Stripe's off-session errors (its message: stripeCall keeps no code), said for the team. */

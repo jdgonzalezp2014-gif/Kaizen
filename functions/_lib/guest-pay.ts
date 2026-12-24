@@ -30,12 +30,12 @@ import type { Env } from './db.ts';
 import { dropRc, dropRcItems, loadStay, markStay, stayId } from './guest-stay.ts';
 import { verifyHouse } from './guest-demo.ts';
 import { onLapse } from './hold-lapse.ts';
-import { saveDepositCard } from './deposit-hold.ts';
+import { saveGuestCard } from './deposit-hold.ts';
 import { mirrorTodos } from './inventory.ts';
 import { bill, protectionFor } from '../../src/lib/guest-checkin.ts';
 import { UPSELLS, APPROVAL_NOTE, allowedTime, availability, clampNights, needsApproval, nights, offered, quote, type Choice } from '../../src/lib/guest-portal.ts';
 import { todayIn } from '../../src/lib/dates.ts';
-import { depositConsent, holdPlan } from '../../src/lib/deposit-hold.ts';
+import { cardConsent, holdPlan } from '../../src/lib/deposit-hold.ts';
 
 type Line = { label: string; amount: number; kind: 'charge' | 'hold'; note?: string; item?: string };
 /** Which stay the payment is for — the demo knows the unit's name; the real link (Phase 2) knows the reservation. */
@@ -116,6 +116,9 @@ export async function guestCheckout(sql: SqlFn, encryptionKey: string, request: 
   const charges = lines.filter(l => l.kind === 'charge');
   const arrival = fromStay?.l.stay.arrival ?? null, departure = fromStay?.l.stay.departure ?? null;
   const plan = arrival && departure ? holdPlan(arrival, departure, todayIn('America/Chicago')) : null;
+  // Every real check-in saves the card (owner, 2026-12-24: the waiver covers accidental damage only — intentional or bigger
+  // damage may still be charged). Kept by Stripe; Kaizen keeps only its ids (guest_cards). The demo never saves one.
+  const saveCard = !!real && (deposit > 0 || b.purpose === 'checkin');
   const p: Record<string, string | number | undefined> = {
     mode: charges.length ? 'payment' : 'setup',
     // Card only: Apple Pay / Google Pay ride on it. Stripe's dynamic list added Klarna, Affirm, Cash App, Amazon Pay —
@@ -136,18 +139,19 @@ export async function guestCheckout(sql: SqlFn, encryptionKey: string, request: 
     'metadata[unit]': short(b.stay?.unitId, 40),
     'metadata[unit_name]': short(b.stay?.unitName),
     'metadata[guest]': short(b.stay?.guest),
-    'metadata[deposit]': deposit > 0 ? deposit : undefined,
-    'metadata[arrival]': deposit > 0 ? arrival ?? undefined : undefined,
-    'metadata[departure]': deposit > 0 ? departure ?? undefined : undefined,
+    'metadata[save_card]': saveCard ? '1' : undefined,
+    'metadata[deposit]': saveCard && deposit > 0 ? deposit : undefined,
+    'metadata[arrival]': saveCard && deposit > 0 ? arrival ?? undefined : undefined,
+    'metadata[departure]': saveCard && deposit > 0 ? departure ?? undefined : undefined,
   };
   if (charges.length) p['payment_intent_data[description]'] = 'Guest check-in';
   else p.currency = 'usd';
-  if (deposit > 0) {
-    // A customer to keep the card on, and the guest's consent to the later hold, said above the button.
+  if (saveCard) {
+    // A customer to keep the card on, and the guest's consent in one line above the button (the full terms: the portal's "?").
     p.customer_creation = 'always';
     if (charges.length) p['payment_intent_data[setup_future_usage]'] = 'off_session';
-    else p['setup_intent_data[description]'] = `Security deposit $${deposit} — held later, released after check-out`;
-    p['custom_text[submit][message]'] = depositConsent(deposit, plan);
+    else p['setup_intent_data[description]'] = deposit > 0 ? `Security deposit $${deposit} — held near check-out, released after` : 'Card saved for the stay';
+    p['custom_text[submit][message]'] = cardConsent(deposit, plan);
   }
   const pk = b.embedded ? await embedKey(sql, k.mode) : null;
   if (pk) {
@@ -273,8 +277,8 @@ export async function recordSession(sql: SqlFn, key: string, id: string, encrypt
   const pi = typeof s.payment_intent === 'object' ? s.payment_intent : null;
   const ch = pi && typeof pi.latest_charge === 'object' ? pi.latest_charge : null;
   const m = s.metadata ?? {};
-  // The deposit apart (137, 2026-12-24): this session saved the card; the hold is scheduled for when it protects the check-out.
-  if (Number(m.deposit) > 0) await saveDepositCard(sql, key, s, encryptionKey).catch(e => console.error('deposit card', s.id, e));
+  // The card this check-in saved (137, 2026-12-24) — and the deposit's hold scheduled for when it protects the check-out.
+  if (m.save_card === '1' || Number(m.deposit) > 0) await saveGuestCard(sql, key, s, encryptionKey).catch(e => console.error('guest card', s.id, e));
   // Only a card saved (a deposit and nothing to pay today): no money moved, nothing for the books.
   if (s.mode === 'setup') return s;
   const lines: PaidLine[] = decodeLines(m.lines);

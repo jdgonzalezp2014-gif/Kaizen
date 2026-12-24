@@ -27,3 +27,17 @@ CREATE TABLE IF NOT EXISTS deposit_holds (
 );
 CREATE INDEX IF NOT EXISTS deposit_holds_due ON deposit_holds (account_id, status, hold_on);
 CREATE INDEX IF NOT EXISTS deposit_holds_stay ON deposit_holds (account_id, reservation_id);
+
+-- Every real online check-in saves the card (owner, 2026-12-24: the waiver covers accidental damage only; intentional or bigger
+-- damage may still be charged, always after telling the guest). Stripe keeps the card; this keeps only Stripe's ids.
+CREATE TABLE IF NOT EXISTS guest_cards (
+  account_id      BIGINT NOT NULL DEFAULT 1,
+  source_session  TEXT NOT NULL,
+  reservation_id  TEXT,
+  livemode        BOOLEAN NOT NULL DEFAULT false,
+  customer        TEXT NOT NULL,
+  payment_method  TEXT NOT NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (account_id, source_session)
+);
+CREATE INDEX IF NOT EXISTS guest_cards_stay ON guest_cards (account_id, reservation_id);

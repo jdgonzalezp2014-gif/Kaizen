@@ -442,12 +442,13 @@ function StayPayments({ reservationId, canRefund, airbnbLink }: { reservationId:
   const [charges, setCharges] = useState<StayCharge[]>([]);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [deposits, setDeposits] = useState<Deposit[]>([]);
+  const [cardSaved, setCardSaved] = useState(false);
   const [err, setErr] = useState('');
   const [ask, setAsk] = useState<PayAsk | null>(null);
   const [n, setN] = useState(0);
   useEffect(() => {
     getStayPayments(reservationId).then(r => {
-      if (r.ok) { setList(r.payments); setPending(r.pending ?? []); setCharges(r.charges ?? []); setConflicts(r.conflicts ?? []); setDeposits((r.deposits ?? []).filter(d => d.status !== 'done')); setErr(''); }
+      if (r.ok) { setList(r.payments); setPending(r.pending ?? []); setCharges(r.charges ?? []); setConflicts(r.conflicts ?? []); setDeposits((r.deposits ?? []).filter(d => d.status !== 'done')); setCardSaved(!!r.cardSaved); setErr(''); }
       else setErr(r.message ?? 'Could not read the payments.');
     })
       .catch(e => setErr(String(e)));
@@ -467,6 +468,7 @@ function StayPayments({ reservationId, canRefund, airbnbLink }: { reservationId:
         <PayBadge b={CONFLICT_BADGE[c.kind]} /><span><b>{money2(c.amount)}</b> <small>{conflictText(c)}</small></span></div></li>)}</ul>}
       {/* The deposit to come, held, or refused (137) — a placed hold also has its payment row below, with Release / Keep. */}
       {deposits.length > 0 && <DepositLines rows={deposits} />}
+      {cardSaved && <p className="note"><IconFlag sm icon={<Icon n="lock" />} label="Card saved in Stripe" detail="Saved in the online check-in, for the deposit and for damage the waiver does not cover. Stripe keeps it; Kaizen has no card details." /></p>}
       {pending.length > 0 && <PendingMini rows={pending} rcLink={airbnbLink} canAct={canRefund} onChanged={() => setN(x => x + 1)} />}
       {list === null ? (!err && <p className="note loading-dot">Reading</p>) : !list.length ? (!pending.length && !closed.length && <p className="note">Nothing paid in the portal.</p>) : (
         <ul className="ix-pays">

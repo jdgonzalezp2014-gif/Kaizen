@@ -457,8 +457,12 @@ export function StripePay({ lines, email, label, onPaid, beforeRedirect, back = 
       <button className="chip ci-embed-back" onClick={() => { setEmbed(null); setErr(null); }}>‹ Back to the summary</button>
     </> : <button className="g-cta" onClick={pay} disabled={busy}>{busy ? 'Opening secure payment…' : label}</button>}
     <p className="ci-stripe"><span><Icon n="lock" /> Secure payment by Stripe</span>
-      <span><Hint>Pay right here: Apple Pay (iPhone / Safari), Google Pay (Chrome / Android) or a card.
-        A deposit is only held — captured after check-out if something is owed.</Hint></span></p>
+      {/* Owner, 2026-12-24: only "Secure payment" on screen; the rest — Stripe keeps the card, we keep nothing — behind the "?". */}
+      <span><Hint>Pay right here: Apple Pay (iPhone / Safari), Google Pay (Chrome / Android) or a card. Your card details are kept
+        by Stripe, our payment provider, under Stripe's privacy policy and for your security — we never see or store your card number
+        or any payment details.{purpose === 'checkin' && <> Your card is saved for this stay: if you chose the security deposit, it is
+        held on your card near check-out (nothing is charged) and released after it; and, waiver or deposit, it may be charged for
+        damage the waiver does not cover (intentional damage, or above its limit), always after we tell you.</>}</Hint></span></p>
   </>;
 }
 

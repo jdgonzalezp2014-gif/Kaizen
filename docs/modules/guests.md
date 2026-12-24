@@ -678,9 +678,14 @@ the extra charges, and show them in the guest's portal as pending payments."
   `sweepDeposits` places it off-session (Hostaway re-read first: cancelled → not held, moved dates → new day), and releases it on its day unless
   a non-upsell case is Open on the stay. The placed hold is a `guest_payments` row keyed by its PaymentIntent (`session_id = pi_…`,
   `recordHold`) — Release / Keep / Refund accept `pi_` ids. Refused → `failed` + urgent to-do "Deposit not held".
+- **The card, every check-in (owner, same day):** every real online check-in saves the card (`metadata[save_card]`, `guest_cards` — Stripe's ids
+  only), waiver too: the waiver covers accidental damage only, intentional or bigger damage may still be charged, always after telling the
+  guest. On screen only "Secure payment by Stripe" + one line above Stripe's button (`cardConsent`); the full terms behind the "?" (Stripe
+  keeps the card under its privacy policy, we keep no payment details). The stay card shows "Card saved in Stripe". The demo never saves one.
+- **No Slack for now (owner):** a lapse opens its case and Pending row without posting (`notifyClaim` left out of `onLapse`).
 - **Screens:** every payment lists what was given back, dated and signed (`history`, `eventText`); badges "Hold ends in Nd" (last 2 days),
   "Lapsed, not charged"; Payments → "Deposits to hold"; the stay card shows the deposit to come / held / not held. Portal: "Save card for the
   $350 deposit", "Deposit, held on your card near check-out".
-- **Open:** no page for the guest to authorize a refused hold themselves (the team contacts them); add `payment_intent.canceled` to the Stripe
+- **Open:** charging the saved card for damage (Keep… works only on a placed hold) — not built; no page for the guest to authorize a refused hold themselves (the team contacts them); add `payment_intent.canceled` to the Stripe
   webhook's events (the sweep covers it meanwhile); first real off-session hold not seen yet — check the first "Deposits to hold" day.
 
