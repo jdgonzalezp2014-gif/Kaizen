@@ -262,7 +262,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     try {
       const creds = await getCredentials(sql, env.ENCRYPTION_KEY);
       const days = await fetchCalendar(creds, listingId, shift(arrival, -7), shift(departure, 7));
-      return json({ ok: true, ...calendarFit(days.map(d => ({ date: d.date, available: d.available, price: d.price })), arrival, departure) });
+      return json({ ok: true, ...calendarFit(days.map(d => ({ date: d.date, available: d.available, price: d.price })), arrival, departure, 7, todayIn(GUEST_TZ)) });
     } catch (e) { return bad(`Hostaway: ${e instanceof Error ? e.message : String(e)}`, 502); }
   }
 

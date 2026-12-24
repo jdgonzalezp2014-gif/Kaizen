@@ -121,6 +121,14 @@ test('calendarFit: free nights each side, turnovers, unknown nights are taken', 
   assert.deepEqual(calendarFit([], '2026-11-11', '2026-11-14'), { freeBefore: 0, freeAfter: 0, turnIn: false, turnOut: false, nightPrices: { before: [], after: [] } });
 });
 
+test('calendarFit: a night before today is never offered (Leon Horner III, 2026-12-24: paid for a past night)', () => {
+  const n = (date: string, available: boolean) => ({ date, available, price: 89 });
+  const days = [n('2026-12-19', true), n('2026-12-20', true), /* stay 21–24 */ n('2026-12-24', false)];
+  assert.equal(calendarFit(days, '2026-12-21', '2026-12-24').freeBefore, 2);
+  assert.equal(calendarFit(days, '2026-12-21', '2026-12-24', 7, '2026-12-24').freeBefore, 0);
+  assert.equal(calendarFit(days, '2026-12-21', '2026-12-24', 7, '2026-12-20').freeBefore, 1);
+});
+
 test('extra nights: Hostaway night prices; covered parking per night, only where priced', () => {
   const p = (date: string, price: number) => ({ date, available: true, price });
   const fit = calendarFit([p('2026-11-10', 150), p('2026-11-14', 170), p('2026-11-15', 210)], '2026-11-11', '2026-11-14');

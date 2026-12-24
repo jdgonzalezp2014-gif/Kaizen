@@ -35,11 +35,11 @@ async function put(token: string, path: string, body: unknown) {
   return { ok: res.ok, status: res.status, text: (await res.text()).slice(0, 200) };
 }
 
-type Row = { id: string; claim_id: string; reservation_id: string; unit_id: string | null; unit_name: string | null; guest: string | null;
+export type Row = { id: string; claim_id: string; reservation_id: string; unit_id: string | null; unit_name: string | null; guest: string | null;
   need: ChargeNeed; nights: string[]; hour: number | null; amount: number; label: string; method: 'card' | 'rc'; item: string | null };
 
-/** Moves Hostaway for a paid charge. Returns what happened in words, or throws the reason. */
-async function apply(sql: SqlFn, ek: string, c: Row, by: string): Promise<{ holds: string[]; followUp: { title: string; description: string } | null }> {
+/** Moves Hostaway for a paid charge (also an extra paid in the guest portal, guest-pay.ts). Returns what happened in words, or throws the reason. */
+export async function apply(sql: SqlFn, ek: string, c: Row, by: string): Promise<{ holds: string[]; followUp: { title: string; description: string } | null }> {
   const creds = await getCredentials(sql, ek);
   const r = await fetchReservationDetail(creds, c.reservation_id);
   if (!r) throw new Error('Hostaway did not return the reservation.');
@@ -60,6 +60,9 @@ async function apply(sql: SqlFn, ek: string, c: Row, by: string): Promise<{ hold
 
   if (!listing) throw new Error('the reservation has no listing');
   const sorted = [...c.nights].sort();
+  // A past night is not for sale, free on the calendar or not (Leon Horner III, 2026-12-24).
+  const past = sorted.filter(d => d < todayIn('America/Chicago'));
+  if (past.length) throw new Error(`${past.join(', ')} ${past.length === 1 ? 'is' : 'are'} already past — refund that part`);
   const token = await getAccessToken(creds);
   // Still free? Between the link and the payment someone may have booked them.
   const days = await fetchCalendar(creds, listing, sorted[0]!, sorted[sorted.length - 1]!, token);

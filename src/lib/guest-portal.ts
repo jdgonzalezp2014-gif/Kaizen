@@ -379,13 +379,16 @@ export function payFromHostaway(d: { guestPortalUrl?: unknown; paymentStatus?: u
  * Extra nights and turnovers from the listing's live Hostaway calendar (owner, 2026-11-15: "connect the extension to
  * the calendar"). `days` = the nights around the stay (date = the night that starts that day). A night the calendar
  * does not list counts as taken — never offer what we cannot see. At most `max` nights each side.
+ * `today` (the houses' day): a night before it is gone, whatever the calendar says — 2026-12-24, Leon Horner III was
+ * three days into his stay and paid for the night before his arrival (free on the calendar, but past).
  */
 export type CalNight = { date: string; available: boolean; price?: number | null };
-export function calendarFit(days: CalNight[], arrival: string, departure: string, max = 7) {
+export function calendarFit(days: CalNight[], arrival: string, departure: string, max = 7, today?: string) {
   const free = new Map(days.map(d => [d.date, d.available]));
   const shift = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-  let freeBefore = 0; while (freeBefore < max && free.get(shift(arrival, -(freeBefore + 1))) === true) freeBefore++;
-  let freeAfter = 0; while (freeAfter < max && free.get(shift(departure, freeAfter)) === true) freeAfter++;
+  const open = (d: string) => free.get(d) === true && !(today && d < today);
+  let freeBefore = 0; while (freeBefore < max && open(shift(arrival, -(freeBefore + 1)))) freeBefore++;
+  let freeAfter = 0; while (freeAfter < max && open(shift(departure, freeAfter))) freeAfter++;
   // Someone sleeps the night before arrival → they leave that morning; someone takes the departure night → they arrive that day.
   const price = new Map(days.map(d => [d.date, d.price ?? null]));
   const prices = (from: string, n: number, dir: 1 | -1) => Array.from({ length: n }, (_, i) => price.get(shift(from, dir === 1 ? i : -(i + 1))));

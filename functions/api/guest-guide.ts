@@ -17,6 +17,7 @@ import { calendarFit, emptyGuide, type Neighbor, guideFrom, notOfferedFrom, pric
 import { portalFrom } from '../../src/lib/guest-checkin.ts';
 import { hourOf } from '../../src/lib/stay-time.ts';
 import { composeGuide, tokenVals, type CheckinStep, type HouseItem } from '../../src/lib/checkin.ts';
+import { todayIn } from '../../src/lib/dates.ts';
 
 const isDay = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
 const shift = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -86,7 +87,7 @@ export async function guestHouse(sql: SqlFn, unitId: string, encryptionKey?: str
   const [photo, fit] = await Promise.all([
     ownPhoto ?? (creds ? fetchListingCover(creds, unitId).catch(() => null) : null),
     creds && dated ? fetchCalendar(creds, unitId, shift(stay.arrival!, -8), shift(stay.departure!, 8))
-      .then(days => days.length ? calendarFit(days, stay.arrival!, stay.departure!) : null, () => null) : null,
+      .then(days => days.length ? calendarFit(days, stay.arrival!, stay.departure!, 7, todayIn('America/Chicago')) : null, () => null) : null,
   ]);
   const calendar = fit && creds ? { ...fit, ...await turnoverGuests(sql, creds, unitId, stay!.arrival!, stay!.departure!, fit) } : fit;
   const portal = portalFrom(rec?.vals);

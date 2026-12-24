@@ -271,7 +271,13 @@ $75 minimum; the arrival guide locked until paid *and* a release time; no fee on
   value + lock) until `entry()` opens, then the extras carousel inline. Check-in and Guide show a `Locked` preview with "Finish check-in".
 - **Extra nights from Hostaway's live calendar:** `guestHouse(…, {arrival, departure})` → `calendar` = `calendarFit()` (src/lib/guest-portal.ts,
   tested): free nights each side (max 7), turnIn/turnOut; a night Hostaway does not list counts as taken. P2-1406 on 11-15: 0 before
-  (turnover), 4 after.
+  (turnover), 4 after. **A night before today (Texas) is never free** (2026-12-24: Leon Horner III, P2-4212, mid-stay, paid $89 for the
+  night before his arrival — free but past; the team refunded it). The team's Inbox "extend" reading uses the same rule.
+- **Paid extra nights → Hostaway at once (2026-12-24, owner: "block the nights once he pays"):** the Stripe session carries
+  `metadata[nights]` (the dates, from `stayLines`); `holdNights` (guest-pay.ts) runs the team charges' `apply` (charge-settle.ts):
+  direct booking → reservation extended; channel → nights blocked + the door code / clean / messages follow-up; past or taken
+  nights → refused. The result is written into the paid-extra to-do (title says "NOT blocked" when it failed). Live money only.
+  A refund does not unblock — open the nights by hand.
 
 ### Stripe inside the portal + Airbnb booking box (2026-11-16, the boss: "that it does not leave the portal")
 - **Embedded:** with a publishable key saved (Settings → Integrations → Stripe → "Inside the guest portal"), Pay mounts Stripe's
