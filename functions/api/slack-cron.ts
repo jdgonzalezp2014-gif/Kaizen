@@ -32,6 +32,9 @@ import { runDue } from '../_lib/guest-outbox.ts';
 import { draftPass, takeEvent, watchPass } from '../_lib/guest-events.ts';
 import { verifyHook } from '../_lib/guest-link.ts';
 import { sweepCharges } from '../_lib/upsell-charge.ts';
+import { sweepHolds } from '../_lib/hold-lapse.ts';
+import { recordPayment } from '../_lib/guest-pay.ts';
+import { sweepDeposits } from '../_lib/deposit-hold.ts';
 import { sweepPetFees } from '../_lib/pet-fee-auto.ts';
 import { syncCleaningCosts } from '../_lib/field-costs.ts';
 
@@ -67,8 +70,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env, waitUnti
     catch (e) { return Response.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 }); }
   }
   // Upsell charges (§178, 2026-11-19): a paid Stripe page nobody reported (no webhook yet) — its own call from the clock.
+  // Same call: deposit holds past Stripe's 7 days, re-read so a lapse is seen (hold-lapse.ts, 2026-12-24); deposits placed
+  // when they protect the check-out and let go after it (deposit-hold.ts).
   if (new URL(request.url).searchParams.get('job') === 'charges') {
-    try { return Response.json({ ok: true, charges: await sweepCharges(sql, env.ENCRYPTION_KEY) }); }
+    try { return Response.json({ ok: true, charges: await sweepCharges(sql, env.ENCRYPTION_KEY), holds: await sweepHolds(sql, env.ENCRYPTION_KEY, recordPayment),
+      deposits: await sweepDeposits(sql, env.ENCRYPTION_KEY) }); }
     catch (e) { return Response.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 }); }
   }
   // Pet fee, never lost (2026-12-06): an Airbnb booking with a pet gets its Resolution Center case opened (pet-fee-auto.ts); once an hour.

@@ -25,7 +25,8 @@ import type { SqlFn } from './accounts.ts';
 import { getCredentials } from './accounts.ts';
 import { fetchListingsRaw } from './hostaway.ts';
 import { stripeCall, stripeKey } from './payouts.ts';
-import { recordSession } from './guest-pay.ts';
+import { recordPayment } from './guest-pay.ts';
+import { depositsOf } from './deposit-hold.ts';
 import { cancelCharge, rcNotThere, rcReceived } from './upsell-charge.ts';
 import { adjustItem, linesOf, type ReqLine } from './charge-items.ts';
 import { adjustLines, adjustable, itemKey, totalOf } from '../../src/lib/charge-adjust.ts';
@@ -42,7 +43,7 @@ const money = (n: number) => `$${n.toFixed(2)}`;
 
 type PayRow = { session_id: string; payment_intent: string | null; livemode: boolean; reservation_id: string | null; unit_id: string | null;
   unit_name: string | null; guest: string | null; lines: PaidLine[]; amount: number; fee: number | null; refunded: number;
-  status: GuestPayment['status']; paid_on: string; created_at: string; claim_id: string | null };
+  status: GuestPayment['status']; paid_on: string; created_at: string; claim_id: string | null; released_at: string | null; lapsed: boolean };
 
 /** Last N days, or a custom period of New York days (both included). */
 export type Period = { days: number } | { from: string; to: string };
@@ -53,7 +54,8 @@ export async function paymentsOverview(sql: SqlFn, ek: string, period: Period) {
   const days = 'days' in period ? period.days : null;
   const [pays, todos, charges, actions, flows, units] = await Promise.all([
     sql`SELECT session_id, payment_intent, livemode, reservation_id, unit_id, unit_name, guest, lines, amount::float8 AS amount, fee::float8 AS fee,
-               refunded::float8 AS refunded, status, paid_on::text AS paid_on, created_at::text AS created_at, claim_id::text AS claim_id
+               refunded::float8 AS refunded, status, paid_on::text AS paid_on, created_at::text AS created_at, claim_id::text AS claim_id,
+               released_at::text AS released_at, lapsed
           FROM guest_payments WHERE account_id = 1 AND ((created_at >= ${since} AND created_at < ${until}) OR status = 'held') ORDER BY created_at DESC LIMIT 500` as Promise<PayRow[]>,
     // The set-up to-do of an extra paid in the portal names its Stripe session (guest-pay.ts extraTodo).
     sql`SELECT id::text AS id, status, description FROM todos WHERE account_id = 1 AND created_by = 'Guest portal' AND created_at >= ${since}::timestamptz - interval '1 day' AND created_at < ${until}::timestamptz + interval '30 days'` as Promise<TodoRow[]>,
@@ -91,17 +93,18 @@ export async function paymentsOverview(sql: SqlFn, ek: string, period: Period) {
   // The exceptions (payments-match.ts): every stay on screen, matched on all its money, whatever the period.
   const ids = [...new Set([...pays.map(p => p.reservation_id), ...charges.map(c => String(c.reservation_id ?? '')), ...pending.map(p => p.reservationId)].filter(Boolean))] as string[];
   const m = await matchInput(sql, ids);
-  return { ok: true as const, days, payments, pending, charges, actions, checkins, listings, hostawayRead: !!raw, conflicts: conflicts(m.payments, m.charges) };
+  return { ok: true as const, days, payments, pending, charges, actions, checkins, listings, hostawayRead: !!raw, conflicts: conflicts(m.payments, m.charges),
+    deposits: await depositsOf(sql, null) };
 }
 
 type TodoRow = { id: string; status: string; description: string };
 
-type RefundRow = { session_id: string; amount: number; reason: string | null; created_at: string; created_by: string };
-/** The refunds logged for these payments (guest_payment_actions), any date. */
+type RefundRow = { session_id: string; kind: 'refund' | 'release' | 'capture' | 'lapse'; amount: number; reason: string | null; created_at: string; created_by: string };
+/** What was done with these payments (guest_payment_actions), any date: refunds, deposits released / kept, holds lapsed (136). */
 async function refundsOf(sql: SqlFn, ids: string[]): Promise<RefundRow[]> {
   if (!ids.length) return [];
-  return (sql`SELECT session_id, amount::float8 AS amount, reason, created_at::text AS created_at, created_by FROM guest_payment_actions
-               WHERE account_id = 1 AND kind = 'refund' AND session_id = ANY(${ids}) ORDER BY created_at` as Promise<RefundRow[]>).catch(() => []);
+  return (sql`SELECT session_id, kind, amount::float8 AS amount, reason, created_at::text AS created_at, created_by FROM guest_payment_actions
+               WHERE account_id = 1 AND kind IN ('refund', 'release', 'capture', 'lapse') AND session_id = ANY(${ids}) ORDER BY created_at` as Promise<RefundRow[]>).catch(() => []);
 }
 
 /** Rows as the screens show them: the set-up to-dos, the hold and its last day, what is left to refund. */
@@ -113,7 +116,10 @@ function shapePayments(pays: PayRow[], todos: TodoRow[], refunds: RefundRow[] = 
       id: p.session_id, livemode: p.livemode, reservationId: p.reservation_id, unitId: p.unit_id, unitName: p.unit_name, guest: p.guest,
       lines, amount: Number(p.amount), fee: p.fee == null ? null : Number(p.fee), refunded: Number(p.refunded), status: p.status,
       // The refunds made from Kaizen (owner, 2026-12-17): an item refunded on its own says "<label>: why" — its line shows it.
-      refunds: refunds.filter(r => r.session_id === p.session_id).map(r => ({ amount: Number(r.amount), reason: r.reason, at: r.created_at, by: r.created_by })),
+      refunds: refunds.filter(r => r.session_id === p.session_id && r.kind === 'refund').map(r => ({ amount: Number(r.amount), reason: r.reason, at: r.created_at, by: r.created_by })),
+      // Everything given back on it, dated and signed (owner, 2026-12-24: the reservation shows it was released).
+      history: refunds.filter(r => r.session_id === p.session_id).map(r => ({ kind: r.kind, amount: Number(r.amount), reason: r.reason, at: r.created_at, by: r.created_by })),
+      releasedAt: p.released_at, lapsed: !!p.lapsed,
       paidOn: p.paid_on, createdAt: p.created_at, claimId: p.claim_id, followUps,
       hold: p.status === 'held' ? holdOf(lines) : 0, holdEndsOn: p.status === 'held' ? holdEndsOn(p.created_at) : null,
       refundable: refundable({ status: p.status, amount: Number(p.amount), refunded: Number(p.refunded) }),
@@ -125,7 +131,8 @@ function shapePayments(pays: PayRow[], todos: TodoRow[], refunds: RefundRow[] = 
 export async function reservationPayments(sql: SqlFn, encryptionKey: string, reservationId: string) {
   const [pays, todos] = await Promise.all([
     sql`SELECT session_id, payment_intent, livemode, reservation_id, unit_id, unit_name, guest, lines, amount::float8 AS amount, fee::float8 AS fee,
-               refunded::float8 AS refunded, status, paid_on::text AS paid_on, created_at::text AS created_at, claim_id::text AS claim_id
+               refunded::float8 AS refunded, status, paid_on::text AS paid_on, created_at::text AS created_at, claim_id::text AS claim_id,
+               released_at::text AS released_at, lapsed
           FROM guest_payments WHERE account_id = 1 AND reservation_id = ${reservationId} ORDER BY created_at DESC LIMIT 50` as Promise<PayRow[]>,
     sql`SELECT id::text AS id, status, description FROM todos WHERE account_id = 1 AND created_by = 'Guest portal' AND reservation_id = ${reservationId}` as Promise<TodoRow[]>,
   ]);
@@ -135,7 +142,7 @@ export async function reservationPayments(sql: SqlFn, encryptionKey: string, res
                                    paid_at::text AS paid_at, cancelled_at::text AS cancelled_at, cancelled_by
                               FROM upsell_charges WHERE account_id = 1 AND reservation_id = ${reservationId} ORDER BY created_at DESC LIMIT 50`;
   return { ok: true as const, payments: shapePayments(pays, todos, await refundsOf(sql, pays.map(p => p.session_id))), pending: await pendingFor(sql, encryptionKey, reservationId), charges,
-    conflicts: conflicts(m.payments, m.charges) };
+    conflicts: conflicts(m.payments, m.charges), deposits: await depositsOf(sql, reservationId) };
 }
 
 export interface Pending {
@@ -261,8 +268,8 @@ async function remind(sql: SqlFn, env: Env, b: Record<string, unknown>, who: str
 }
 
 async function paymentOf(sql: SqlFn, id: string) {
-  const [p] = await sql`SELECT session_id, payment_intent, lines, amount::float8 AS amount, refunded::float8 AS refunded, status
-                          FROM guest_payments WHERE account_id = 1 AND session_id = ${id}` as { session_id: string; payment_intent: string | null; lines: PaidLine[]; amount: number; refunded: number; status: GuestPayment['status'] }[];
+  const [p] = await sql`SELECT session_id, payment_intent, livemode, lines, amount::float8 AS amount, refunded::float8 AS refunded, status
+                          FROM guest_payments WHERE account_id = 1 AND session_id = ${id}` as { session_id: string; payment_intent: string | null; livemode: boolean; lines: PaidLine[]; amount: number; refunded: number; status: GuestPayment['status'] }[];
   return p ?? null;
 }
 
@@ -288,13 +295,14 @@ export async function paymentAction(sql: SqlFn, env: Env, b: Record<string, unkn
   // One item of what the guest owes edited, removed or put back (owner, 2026-12-17) — charge-items.ts.
   if (action === 'adjust-item') return adjustItem(sql, ek, b, who);
   const id = String(b.id ?? '');
-  if (!/^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(id)) return fail('Which payment?');
+  // A Checkout session, or a deposit hold the clock placed (its PaymentIntent — deposit-hold.ts, 137).
+  if (!/^(cs_(test|live)_|pi_)[A-Za-z0-9]{10,200}$/.test(id)) return fail('Which payment?');
   const p = await paymentOf(sql, id);
   if (!p) return fail('No such payment.', 404);
   if (!p.payment_intent) return fail('Stripe has no payment for it yet — reload.');
   const k = await stripeKey(sql, ek).catch(() => null);
   if (!k) return fail('Stripe is not set up (Settings → Integrations).', 503);
-  if (!id.startsWith(`cs_${k.mode}_`)) return fail(`This is a ${k.mode === 'live' ? 'test' : 'live'} payment; Kaizen's Stripe key is ${k.mode}.`);
+  if (id.startsWith('pi_') ? p.livemode !== (k.mode === 'live') : !id.startsWith(`cs_${k.mode}_`)) return fail(`This is a ${k.mode === 'live' ? 'test' : 'live'} payment; Kaizen's Stripe key is ${k.mode}.`);
   const lines = Array.isArray(p.lines) ? p.lines : [];
   const reason = reasonOf(b.reason);
 
@@ -325,7 +333,7 @@ export async function paymentAction(sql: SqlFn, env: Env, b: Record<string, unkn
     }
   } else return fail('Unknown action.');
 
-  await recordSession(sql, k.key, id, ek).catch(() => null);
+  await recordPayment(sql, k.key, id, ek).catch(() => null);
   return { ok: true as const };
 }
 

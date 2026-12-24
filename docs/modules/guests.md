@@ -429,9 +429,7 @@ $75 minimum; the arrival guide locked until paid *and* a release time; no fee on
   Airbnb stay yet (test: `scripts/test-stay-link.mjs <listing> airbnb`).
 - **Identity step hidden** (owner, 2026-11-23): `IDENTITY_STEP_ON = false` in guest-checkin.ts — Stripe Identity (live) applied for, flow
   not finished. Hidden from the list and not required for the door code (server uses the same `steps()`). Flip to true to bring it back.
-- ⚠ **Deposit holds last ~7 days** (card authorisations): a guest who checks in early and picks the deposit makes the WHOLE payment manual-capture
-  (extras in it too) — not captured within 7 days, it lapses. Proposed: deposit = card saved for off-session (no hold) and charge only on damage;
-  owner to decide before the deposit is offered live.
+- ~~Deposit holds last ~7 days~~ — it happened (35 holds lapsed by 2026-12-24, $420 of extras with them): fixed by the deposit apart, below (§181).
 
 ### Rules
 
@@ -665,3 +663,24 @@ the extra charges, and show them in the guest's portal as pending payments."
   item of a payment with its amount — Payments tab "Items" column and the CRM stay card under each payment. Paid items are not edited: with more
   than one item, each has **↺ Refund** (the refund dialog prefilled with that item's amount; the reason is saved as "<label>: why"), and a line
   whose refund reason starts with its label shows struck "↺ refunded $X". Payments now carry `refunds` (guest_payment_actions, any date).
+
+### The deposit apart from the extras + lapsed holds (owner, 2026-12-24, §181) — migrations 136, 137
+- **Why:** deposit + extras were ONE manual-capture payment; nobody captured within Stripe's 7 days → Stripe cancelled it (`cancellation_reason:
+  automatic`) and gave everything back. 35 holds lapsed 11-30 → 12-24; $420 of extras lost (Erin Malloy $170, Tiffani McCain $150 — her
+  Airbnb pet request had been dropped for it — Sivakumar Jegannathan $100). Kaizen kept showing them "held" (the webhook had no
+  `payment_intent.canceled`).
+- **Lapses (136, `hold-lapse.ts`):** `guest_payments.released_at` + `lapsed`; recordSession marks a lapse once → a `lapse` action on the stay
+  (by "Stripe (hold lapsed)") and the extras inside back to Pending as ONE card charge (an 'Other upsell' case, item `checkin`, need `amount` —
+  Hostaway was set up the first time). `sweepHolds` (the `charges` job, every 5 min) re-reads held rows older than 7 days.
+- **The deposit apart (137, `deposit-hold.ts` + `src/lib/deposit-hold.ts`):** Checkout charges only the extras (`setup_future_usage=off_session`,
+  `customer_creation=always`); a deposit alone is a `setup` session (card saved, nothing paid). The consent is Checkout's note above the button
+  (`depositConsent`). `deposit_holds` row per stay: hold on max(today, arrival, check-out − 4), release check-out + 2 (`RELEASE_AFTER`).
+  `sweepDeposits` places it off-session (Hostaway re-read first: cancelled → not held, moved dates → new day), and releases it on its day unless
+  a non-upsell case is Open on the stay. The placed hold is a `guest_payments` row keyed by its PaymentIntent (`session_id = pi_…`,
+  `recordHold`) — Release / Keep / Refund accept `pi_` ids. Refused → `failed` + urgent to-do "Deposit not held".
+- **Screens:** every payment lists what was given back, dated and signed (`history`, `eventText`); badges "Hold ends in Nd" (last 2 days),
+  "Lapsed, not charged"; Payments → "Deposits to hold"; the stay card shows the deposit to come / held / not held. Portal: "Save card for the
+  $350 deposit", "Deposit, held on your card near check-out".
+- **Open:** no page for the guest to authorize a refused hold themselves (the team contacts them); add `payment_intent.canceled` to the Stripe
+  webhook's events (the sweep covers it meanwhile); first real off-session hold not seen yet — check the first "Deposits to hold" day.
+

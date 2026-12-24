@@ -20,6 +20,34 @@ export function refundable(p: Pick<GuestPayment, 'status' | 'amount' | 'refunded
   return p.status === 'paid' ? Math.max(0, r2(p.amount - p.refunded)) : 0;
 }
 
+/**
+ * A hold Stripe let go by itself (2026-12-24): nothing was charged, the deposit included — and the extras inside it, which
+ * go back to Pending (hold-lapse.ts). `reason` is what the stay's log says.
+ */
+export function lapseOf(lines: PaidLine[]): { hold: number; charges: PaidLine[]; amount: number; reason: string } {
+  const charges = lines.filter(l => !l.hold && l.amount > 0);
+  const amount = chargesOf(charges);
+  const reason = 'Hold lapsed in Stripe after 7 days, nobody captured it — nothing charged'
+    + (charges.length ? `; ${charges.map(c => c.label).join(' + ')} ($${amount.toFixed(2)}) back to Pending` : '');
+  return { hold: holdOf(lines), charges, amount, reason };
+}
+
+/** One thing done with a payment (guest_payment_actions), as the reservation and Payments show it under its items. */
+export type PayEvent = { kind: 'refund' | 'release' | 'capture' | 'lapse'; amount: number; reason: string | null; at: string; by: string };
+export function eventText(e: PayEvent): string {
+  const d = e.at.slice(0, 10), by = e.by.includes('@') ? e.by.split('@')[0] : e.by;
+  const $ = `$${e.amount.toFixed(2)}`;
+  if (e.kind === 'lapse') return `○ Hold of ${$} lapsed in Stripe (7 days), nothing charged · ${d}`;
+  if (e.kind === 'release') return `○ Deposit ${$} released · ${d} · by ${by}`;
+  if (e.kind === 'capture') return `✓ Deposit kept ${$} · ${d} · by ${by}${e.reason ? ` — ${e.reason}` : ''}`;
+  return `↺ Refunded ${$} · ${d} · by ${by}${e.reason ? ` — ${e.reason}` : ''}`;
+}
+
+/** Days left on a hold (0 = its last day), from today (YYYY-MM-DD). */
+export function holdDaysLeft(endsOn: string, today: string): number {
+  return Math.round((Date.parse(`${endsOn}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400_000);
+}
+
 /** The last day the hold can be captured (YYYY-MM-DD, UTC) — created + 7 days. */
 export function holdEndsOn(createdIso: string): string {
   const d = new Date(createdIso);

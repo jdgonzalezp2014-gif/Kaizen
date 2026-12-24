@@ -330,7 +330,8 @@ function Extras({ stay, flow, save }: S) {
  */
 function Pay({ stay, flow, p, save, set }: S) {
   const b = bill(flow, stay, p);
-  const label = b.today > 0 ? `Pay ${money2(b.today)}` : `Authorize ${money2(b.hold)} hold`;
+  // The deposit is not taken today (2026-12-24): the card is saved and the hold placed near check-out (deposit-hold.ts).
+  const label = b.today > 0 ? `Pay ${money2(b.today)}` : `Save card for the ${money2(b.hold)} deposit`;
   // Airbnb (owner, 2026-11-27, reversing 11-23): the card (Stripe) first; Airbnb's Resolution Center is the small other way.
   // A request already open on Airbnb keeps that view. A deposit is a card hold.
   const airbnb = channelCovers(stay) && b.today > 0;
@@ -346,7 +347,7 @@ function Pay({ stay, flow, p, save, set }: S) {
         <span className="ci-amt">{money2(l.amount)}{l.kind !== 'charge' && <span className="ci-kind">Hold</span>}</span>
       </div>)}
       <div className="ci-line ci-sum"><span>Today</span><b>{money2(b.today)}</b></div>
-      {b.hold > 0 && <div className="ci-line ci-sum ci-sub"><span>Held, released after check-out</span><span>{money2(b.hold)}</span></div>}
+      {b.hold > 0 && <div className="ci-line ci-sum ci-sub"><span>Deposit, held on your card near check-out (nothing charged), released after it</span><span>{money2(b.hold)}</span></div>}
     </section>
     {airbnb && !card && b.hold === 0
       ? <AirbnbPay amount={b.today} purpose="checkin" pending={flow.rc} onCard={() => setCard(true)}
@@ -461,16 +462,16 @@ export function StripePay({ lines, email, label, onPaid, beforeRedirect, back = 
   </>;
 }
 
-/** The payment, confirmed (owner, 2026-11-16: "confirm it was paid — it does not show"): Stripe's total, and the hold. */
+/** The payment, confirmed (owner, 2026-11-16: "confirm it was paid — it does not show"): what was paid today, and the deposit to hold. */
 export function PaidCard({ flow, today, hold }: { flow: Flow; today: number; hold: number }) {
-  // Stripe's total covers the hold too (one manual-capture payment); the bill splits it back.
+  // The deposit is not in the payment (2026-12-24): the card is saved and the hold placed near check-out.
   const now = flow.rc ? flow.rc.amount : hold > 0 ? today : flow.paidTotal ?? today;
   // Airbnb: the guest's word opens the step; "confirmed" only once the team saw it in the Resolution Center.
   const waiting = !!flow.rc && !flow.rc.received;
   return <section className="card ci-card ci-confirmed">
     <span className="ci-seal" aria-hidden><Icon n={waiting ? 'clock' : 'check'} /></span>
     <b className="ci-name">{flow.rc ? waiting ? 'Paid on Airbnb — confirming' : 'Payment confirmed on Airbnb' : 'Payment confirmed'}</b>
-    <span className="ci-paid">{money2(now)} <span className="note">today</span>{hold > 0 && <> · {money2(hold)} <span className="note">held</span></>}</span>
-    {hold > 0 && <span className="note">The hold is released after check-out</span>}
+    <span className="ci-paid">{money2(now)} <span className="note">today</span>{hold > 0 && <> · {money2(hold)} <span className="note">deposit</span></>}</span>
+    {hold > 0 && <span className="note">Your card is saved for the deposit: held near check-out (nothing charged), released after it</span>}
   </section>;
 }

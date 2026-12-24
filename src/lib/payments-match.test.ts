@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chargeBadge, conflicts, conflictText, paymentBadge } from './payments-match.ts';
+import { chargeBadge, conflicts, conflictText, depositBadge, paymentBadge } from './payments-match.ts';
 
 // Tiffani McCain, 2026-12-10: pet fee inside a held payment (with the deposit); the sweep's RC request still open.
 const tiffani = { id: 'cs_1', reservationId: 'R1', status: 'held', livemode: true,
@@ -45,6 +45,22 @@ test('badges: colour, icon and word together', () => {
   assert.deepEqual(paymentBadge('held'), { tone: 'info', icon: 'clock', word: 'Held on card' });
   assert.equal(paymentBadge('held', true).word, 'Hold lapsed');
   assert.equal(paymentBadge('paid').tone, 'ok');
+  assert.equal(paymentBadge('held', false, 1).word, 'Hold ends in 1d');
+  assert.equal(paymentBadge('held', false, 1).tone, 'attn');
+  assert.equal(paymentBadge('held', false, 5).word, 'Held on card');
+  assert.equal(paymentBadge('held', false, -1).word, 'Hold lapsed');
+  assert.equal(paymentBadge('released', true).word, 'Lapsed, not charged');
+  assert.equal(paymentBadge('released').word, 'Released');
   assert.equal(chargeBadge('pending').tone, 'attn');
   assert.deepEqual(chargeBadge('cancelled'), { tone: 'off', icon: 'ban', word: 'Cancelled' });
+});
+
+test('a stay deposit: to hold, held, refused', () => {
+  const d = { status: 'scheduled', hold_on: '2026-12-26', release_on: '2026-12-31', error: null, amount: 350 };
+  assert.equal(depositBadge(d).word, 'Deposit $350.00 to hold');
+  assert.match(depositBadge(d).detail, /held on 2026-12-26/);
+  assert.match(depositBadge({ ...d, status: 'held' }).detail, /let go on 2026-12-31/);
+  const f = depositBadge({ ...d, status: 'failed', error: 'the card was declined' });
+  assert.equal(f.tone, 'bad');
+  assert.equal(f.detail, 'the card was declined');
 });

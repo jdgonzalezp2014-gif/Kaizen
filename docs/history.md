@@ -4751,3 +4751,13 @@ exception queue a person clears. Here: hooks at the moment money lands (portal p
 cancel same-kind RC requests; a twice-a-day reconciliation catches what a hook missed; the screens show one colour + icon +
 word per state and a red "Needs a look" list. Card links already paid and kinds paid twice are not auto-fixed: a person
 checks (one may need a refund). Details: docs/modules/guests.md "One charge, paid once".
+
+## §181 — The deposit apart from the extras; lapsed holds seen (2026-12-24)
+Owner: "Kaizen is returning everything when there is a deposit and upselling." Checked in Stripe: since 11-23 a check-in bill with the deposit was
+one manual-capture PaymentIntent with the extras inside; the team never captured within 7 days, so Stripe cancelled 35 of them (`automatic`),
+returning the deposit and $420 of extras, while Kaizen still said "held". Owner: holds should last by the check-out, not 7 days — a card hold
+cannot (extended authorisation needs IC+ pricing; `disabled` on every charge), so: Stripe keeps the card (Kaizen only the ids, PCI stays with
+Stripe), the extras are charged at once, and the deposit is held off-session when it protects the check-out — one hold a stay, no renewals
+(chosen over renewing every 6 days: the guest would see two holds for a moment). Released 2 days after check-out unless a damage case is open.
+Lapses are logged on the stay and their extras go back to Pending; for the three lost, the owner: "we send a message" (Remind…, a person sends).
+

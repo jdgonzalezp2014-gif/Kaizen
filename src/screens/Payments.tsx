@@ -3,14 +3,14 @@
  * deposits released or kept, the team's charges and their cancellations, how many online check-ins were completed with
  * which protection, and which listings have Hostaway's refundable deposit on. Server: functions/_lib/payments-desk.ts.
  */
-import { createContext, Fragment, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, Fragment, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getPayments, paymentAction } from '../api.ts';
 import { money2 } from '../lib/format.ts';
-import { chargesOf, collectedOf, paymentState, PAY_TYPES, periodOf, share, tally, typeOf, type PayState, type PayType, type ProtectionPick } from '../lib/payments-desk.ts';
+import { chargesOf, collectedOf, eventText, holdDaysLeft, paymentState, PAY_TYPES, periodOf, share, tally, typeOf, type PayEvent, type PayState, type PayType, type ProtectionPick } from '../lib/payments-desk.ts';
 import type { GuestPayment } from '../lib/guest-payments.ts';
 import { Hint } from '../components/Hint.tsx';
 import { Icon } from '../components/Icon.tsx';
-import { chargeBadge, CONFLICT_BADGE, conflictText, paymentBadge, type Badge, type Conflict } from '../lib/payments-match.ts';
+import { chargeBadge, CONFLICT_BADGE, conflictText, depositBadge, paymentBadge, type Badge, type Conflict } from '../lib/payments-match.ts';
 import { Modal } from '../components/Modal.tsx';
 import { setParams } from '../components/useUrlState.ts';
 import { StayPop, type StayPerms } from './Inbox.tsx';
@@ -35,11 +35,13 @@ function GuestLink({ name, reservationId }: { name: string | null; reservationId
 }
 
 export type DeskPayment = GuestPayment & { createdAt: string; followUps: { id: string; status: string; done: boolean }[]; hold: number; holdEndsOn: string | null; refundable: number;
-  /** Refunds made from Kaizen; an older server sends none. */ refunds?: { amount: number; reason: string | null; at: string; by: string }[] };
+  /** Refunds made from Kaizen; an older server sends none. */ refunds?: { amount: number; reason: string | null; at: string; by: string }[];
+  /** Everything given back on it, dated (136); when a hold was let go, and whether Stripe did it after 7 days. */
+  history?: PayEvent[]; releasedAt?: string | null; lapsed?: boolean };
 type Charge = { id: string; claim_id: string; reservation_id: string; unit_name: string | null; guest: string | null; label: string; item: string | null; amount: number;
   status: 'pending' | 'paid' | 'cancelled'; method: string; created_by: string; created_at: string; paid_at: string | null; cancelled_at: string | null; cancelled_by: string | null;
   /** The Airbnb request's own link, pasted by the team (131); null = the Resolution Center list. */ rc_url: string | null };
-type Action = { id: string; session_id: string; kind: 'refund' | 'release' | 'capture' | 'adjust'; amount: number; reason: string | null; created_by: string; created_at: string;
+type Action = { id: string; session_id: string; kind: 'refund' | 'release' | 'capture' | 'adjust' | 'lapse'; amount: number; reason: string | null; created_by: string; created_at: string;
   guest: string | null; unit_name: string | null; livemode: boolean | null };
 type Checkin = { reservationId: string; listingId: string | null; source: string; completedAt: string; pick: ProtectionPick; depositOn: boolean | null };
 type Listing = { id: string; name: string; deposit: number | null; picks: ProtectionPick[] };
@@ -48,7 +50,20 @@ export type Pending = { key: string; reservationId: string; chargeId: string | n
   /** One item a line (owner, 2026-12-17); an older server sends none. */ lines?: PendLine[]; hold?: number };
 export type PendLine = { item: string | null; label: string; amount: number; was?: number; hold?: boolean; removed?: boolean; line?: number; editable: boolean; dup?: string };
 export interface Overview { days: number | null; payments: DeskPayment[]; pending: Pending[]; charges: Charge[]; actions: Action[]; checkins: Checkin[]; listings: Listing[]; hostawayRead: boolean;
-  /** Requests already paid another way, kinds paid twice (payments-match.ts); an older server sends none. */ conflicts?: Conflict[] }
+  /** Requests already paid another way, kinds paid twice (payments-match.ts); an older server sends none. */ conflicts?: Conflict[];
+  /** Deposits with the card saved and the hold to come, or refused (137). */ deposits?: Deposit[] }
+/** A stay's deposit (deposit_holds): the online check-in saves the card, the clock holds it near check-out and lets it go after. */
+export type Deposit = { id: string; reservation_id: string | null; unit_name: string | null; guest: string | null; livemode: boolean; amount: number;
+  hold_on: string; release_on: string; status: 'scheduled' | 'held' | 'failed' | 'cancelled' | 'done'; payment_intent: string | null; error: string | null;
+  todo_id: string | null; created_at: string };
+
+/** Deposits as one short line each — the stay card and Payments. */
+export function DepositLines({ rows, guestCol }: { rows: Deposit[]; guestCol?: (d: Deposit) => ReactNode }) {
+  return <ul className="ix-pays">{rows.map(d => { const b = depositBadge(d); return <li key={d.id}><div className="ix-pay">
+    <PayBadge b={b} detail={b.detail} />{guestCol && <span>{guestCol(d)}</span>}
+    {d.todo_id && <small> · to-do #{d.todo_id}</small>}{!d.livemode && <span className="g-pill"> Test</span>}
+  </div></li>; })}</ul>;
+}
 /** A stay's requests as the CRM card lists them — paid and cancelled too. */
 export type StayCharge = Pick<Charge, 'id' | 'claim_id' | 'label' | 'item' | 'amount' | 'status' | 'method' | 'created_by' | 'created_at' | 'paid_at' | 'cancelled_at' | 'cancelled_by'>;
 
@@ -69,6 +84,10 @@ const STATES: { key: PayState | 'all'; label: string }[] = [
 const chargeState = (c: { status: string }): PayState => c.status === 'paid' ? 'done' : c.status === 'pending' ? 'open' : 'back';
 const who = (email: string | null) => email ? email.split('@')[0] : '—';
 
+/** The state badge of a payment: a hold's last days and a lapse told apart (2026-12-24). */
+export const payBadgeOf = (p: DeskPayment) => paymentBadge(p.status, p.status === 'held' ? false : !!p.lapsed,
+  p.status === 'held' && p.holdEndsOn ? holdDaysLeft(p.holdEndsOn, today()) : null);
+
 export type Ask = { kind: 'refund' | 'release' | 'keep'; p: DeskPayment; /** One item refunded on its own: its amount and name. */ line?: { label: string; amount: number } } | { kind: 'cancel-charge'; c: Charge };
 
 /**
@@ -87,7 +106,13 @@ export function PayLines({ p, canAct, onRefund }: { p: DeskPayment; canAct: bool
       <span className="pend-act">{back ? <small className="note" title={`${back.reason ?? ''} · ${back.by} · ${back.at.slice(0, 10)}`}>↺ refunded {money2(back.amount)}</small>
         : can ? <button type="button" className="chip sm" title={`Refund ${l.label} only`} onClick={() => onRefund({ label: l.label, amount: l.amount })}>↺ Refund</button> : null}</span>
     </li>;
-  })}</ul>;
+  })}
+    {/* What was given back, dated and signed (owner, 2026-12-24) — a release made in Stripe's own dashboard shows only its date. */}
+    {(p.history ?? []).filter(e => e.kind !== 'refund' || !p.lines.some(l => e.reason?.startsWith(`${l.label}:`))).map((e, i) =>
+      <li key={`h${i}`} className="off"><small className="note" title={e.reason ?? undefined}>{eventText(e)}</small></li>)}
+    {p.status === 'released' && !(p.history ?? []).some(e => e.kind === 'release' || e.kind === 'lapse') && p.releasedAt &&
+      <li className="off"><small className="note">○ Released · {p.releasedAt.slice(0, 10)}</small></li>}
+  </ul>;
 }
 
 type Tab = 'payments' | 'pending' | 'charges' | 'log' | 'listings';
@@ -135,7 +160,7 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
     const on = tally(data.checkins.filter(c => c.depositOn === true).map(c => c.pick));
     const off = tally(data.checkins.filter(c => c.depositOn === false).map(c => c.pick));
     const log = !inState('back') ? [] : [
-      ...data.actions.filter(a => { const p = bySession.get(a.session_id); return !types.size || (p ? hasType(lineTypes(p)) : false); }).map(a => ({ at: a.created_at, what: a.kind === 'refund' ? '↺ Refund' : a.kind === 'release' ? '○ Deposit released' : a.kind === 'adjust' ? '✎ Item changed' : '✓ Deposit kept',
+      ...data.actions.filter(a => { const p = bySession.get(a.session_id); return !types.size || (p ? hasType(lineTypes(p)) : false); }).map(a => ({ at: a.created_at, what: a.kind === 'refund' ? '↺ Refund' : a.kind === 'release' ? '○ Deposit released' : a.kind === 'adjust' ? '✎ Item changed' : a.kind === 'lapse' ? '○ Hold lapsed (Stripe)' : '✓ Deposit kept',
         guest: a.guest, unit: a.unit_name, amount: a.amount, by: a.created_by, why: a.reason, test: a.livemode === false })),
       ...data.charges.filter(c => c.status === 'cancelled' && hasType([chargeType(c)])).map(c => ({ at: c.cancelled_at ?? c.created_at, what: '✕ Charge cancelled',
         guest: c.guest, unit: c.unit_name, amount: c.amount, by: c.cancelled_by ?? '', why: c.label, test: false })),
@@ -255,6 +280,13 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
           {!v.pending.length ? <p className="note">Nothing pending{filtered ? ' with these filters' : ''}.</p> : <PendingTable rows={v.pending} canAct={canAct} onDone={() => setN(x => x + 1)} />}
         </div>}
 
+        {tab === 'payments' && !!data.deposits?.length && <div className="card">
+          <h2>Deposits to hold <Hint>The online check-in saves the guest's card for the security deposit; nothing is held that day.
+            Kaizen places the hold when it protects the check-out (the arrival day, or 4 days before check-out on a longer stay) and lets
+            it go 2 days after check-out, unless a damage case is open on the stay. Refused by the bank → "not held" and an urgent to-do:
+            contact the guest. A placed hold is listed under Payments with Release / Keep… as before.</Hint></h2>
+          <DepositLines rows={data.deposits} guestCol={d => <><GuestLink name={d.guest} reservationId={d.reservation_id} /> <small>{d.unit_name ?? ''}</small></>} />
+        </div>}
         {tab === 'payments' && <div className="card">
           <div className="row-controls">
             <h2>Payments <Hint>One row per payment, newest first; held deposits stay listed whatever their date. "Set up" is the to-do
@@ -273,7 +305,7 @@ export function Payments({ canAct, stay }: { canAct: boolean; /** May open the I
                     <td>{p.paidOn}</td><td><GuestLink name={p.guest} reservationId={p.reservationId} /></td><td>{p.unitName ?? '—'}</td>
                     <td><PayLines p={p} canAct={canAct} onRefund={line => setAsk({ kind: 'refund', p, line })} /></td>
                     <td className="n">{money2(p.amount)}{p.refunded > 0 && <small> −{money2(p.refunded)}</small>}</td>
-                    <td><PayBadge b={paymentBadge(p.status, p.status === 'held' && !!p.holdEndsOn && p.holdEndsOn < today())} detail={p.holdEndsOn ? `hold ends ${p.holdEndsOn}` : null} />{!p.livemode && <span className="g-pill"> Test</span>}</td>
+                    <td><PayBadge b={payBadgeOf(p)} detail={p.holdEndsOn ? `hold ends ${p.holdEndsOn}` : p.releasedAt ? p.releasedAt.slice(0, 10) : null} />{!p.livemode && <span className="g-pill"> Test</span>}</td>
                     <td>{p.followUps.length ? p.followUps.map(t => <span key={t.id}>{t.done ? '✓' : '!'} #{t.id} {t.done ? 'done' : 'pending'} </span>) : '—'}</td>
                     {canAct && <td>
                       {p.status === 'held' && <><button className="chip" onClick={() => setAsk({ kind: 'release', p })}>Release</button>

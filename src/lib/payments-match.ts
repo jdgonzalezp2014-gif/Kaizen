@@ -14,12 +14,28 @@ export type PayTone = 'ok' | 'info' | 'attn' | 'bad' | 'off';
 export interface Badge { tone: PayTone; icon: 'check' | 'clock' | 'alert' | 'ban' | 'undo' | 'warning'; word: string }
 
 /** A portal payment's state (guest_payments.status); a held deposit past its last day is lapsed — Stripe let it go. */
-export function paymentBadge(status: string, lapsed = false): Badge {
+export function paymentBadge(status: string, lapsed = false, daysLeft: number | null = null): Badge {
   if (status === 'paid') return { tone: 'ok', icon: 'check', word: 'Paid' };
-  if (status === 'held') return lapsed ? { tone: 'off', icon: 'ban', word: 'Hold lapsed' } : { tone: 'info', icon: 'clock', word: 'Held on card' };
+  if (status === 'held') {
+    if (lapsed || (daysLeft != null && daysLeft < 0)) return { tone: 'off', icon: 'ban', word: 'Hold lapsed' };
+    // Its last two days (2026-12-24): Stripe lets it go by itself after 7 — Release or Keep before that.
+    if (daysLeft != null && daysLeft <= 2) return { tone: 'attn', icon: 'clock', word: daysLeft === 0 ? 'Hold ends today' : `Hold ends in ${daysLeft}d` };
+    return { tone: 'info', icon: 'clock', word: 'Held on card' };
+  }
   if (status === 'refunded') return { tone: 'off', icon: 'undo', word: 'Refunded' };
-  if (status === 'released') return { tone: 'off', icon: 'undo', word: 'Released' };
+  // Let go by Stripe after 7 days, not by the team (136): nothing was charged, extras included.
+  if (status === 'released') return lapsed ? { tone: 'off', icon: 'ban', word: 'Lapsed, not charged' } : { tone: 'off', icon: 'undo', word: 'Released' };
   return { tone: 'off', icon: 'warning', word: status };
+}
+
+/** The deposit of a stay (deposit_holds, 137): card saved and the hold to come, held, refused, called off. */
+export function depositBadge(d: { status: string; hold_on: string; release_on: string; error: string | null; amount: number }): Badge & { detail: string } {
+  const $ = `$${d.amount.toFixed(2)}`;
+  if (d.status === 'scheduled') return { tone: 'info', icon: 'clock', word: `Deposit ${$} to hold`, detail: `card saved · held on ${d.hold_on}` };
+  if (d.status === 'held') return { tone: 'info', icon: 'clock', word: `Deposit ${$} held`, detail: `let go on ${d.release_on} unless damage is reported` };
+  if (d.status === 'failed') return { tone: 'bad', icon: 'alert', word: `Deposit ${$} not held`, detail: d.error ?? 'Stripe refused it' };
+  if (d.status === 'cancelled') return { tone: 'off', icon: 'ban', word: `Deposit ${$} not needed`, detail: d.error ?? 'called off' };
+  return { tone: 'off', icon: 'undo', word: `Deposit ${$} done`, detail: `released or kept — see the payment` };
 }
 
 /** A request the team or Kaizen made (upsell_charges.status). */

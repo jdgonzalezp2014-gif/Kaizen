@@ -13,8 +13,9 @@
  *
  * Same public door as the payee Stripe link, so no new Access bypass. **Sandbox only for now:** the lines come from the
  * page (the demo stay has no reservation behind it), so a live key is refused until the signed /guest/<id> link
- * computes the bill on the server. A hold (security deposit) makes the whole payment manual-capture: the team
- * captures only what is owed after check-out (Stripe allows a partial capture) and the rest is released.
+ * computes the bill on the server. The security deposit is not in the payment (2026-12-24, after 35 holds lapsed with
+ * extras inside): the charges are taken at once and the card is saved; deposit-hold.ts places the hold when it protects
+ * the check-out. A deposit alone is a 'setup' session: only the card is saved.
  */
 import { getCredentials, stripePublishableKey, type SqlFn } from './accounts.ts';
 import { stripeCall, stripeKey } from './payouts.ts';
@@ -28,10 +29,13 @@ import { apply as applyToHostaway, settleCharge, syncChargeRefund } from './char
 import type { Env } from './db.ts';
 import { dropRc, dropRcItems, loadStay, markStay, stayId } from './guest-stay.ts';
 import { verifyHouse } from './guest-demo.ts';
+import { onLapse } from './hold-lapse.ts';
+import { saveDepositCard } from './deposit-hold.ts';
 import { mirrorTodos } from './inventory.ts';
 import { bill, protectionFor } from '../../src/lib/guest-checkin.ts';
 import { UPSELLS, APPROVAL_NOTE, allowedTime, availability, clampNights, needsApproval, nights, offered, quote, type Choice } from '../../src/lib/guest-portal.ts';
 import { todayIn } from '../../src/lib/dates.ts';
+import { depositConsent, holdPlan } from '../../src/lib/deposit-hold.ts';
 
 type Line = { label: string; amount: number; kind: 'charge' | 'hold'; note?: string; item?: string };
 /** Which stay the payment is for — the demo knows the unit's name; the real link (Phase 2) knows the reservation. */
@@ -106,9 +110,14 @@ export async function guestCheckout(sql: SqlFn, encryptionKey: string, request: 
   if (!portalPath(b.back)) return bad('Bad return page.');
   const origin = new URL(request.url).origin;
   const back = origin + b.back;
-  const hold = lines.some(l => l.kind === 'hold');
+  // The deposit is never in the payment any more (owner, 2026-12-24 — hold-lapse.ts): the charges are taken now and the card is
+  // saved; the clock holds the deposit when it protects the check-out (deposit-hold.ts). A deposit alone: only the card is saved.
+  const deposit = Math.round(lines.filter(l => l.kind === 'hold').reduce((t, l) => t + Number(l.amount), 0) * 100) / 100;
+  const charges = lines.filter(l => l.kind === 'charge');
+  const arrival = fromStay?.l.stay.arrival ?? null, departure = fromStay?.l.stay.departure ?? null;
+  const plan = arrival && departure ? holdPlan(arrival, departure, todayIn('America/Chicago')) : null;
   const p: Record<string, string | number | undefined> = {
-    mode: 'payment',
+    mode: charges.length ? 'payment' : 'setup',
     // Card only: Apple Pay / Google Pay ride on it. Stripe's dynamic list added Klarna, Affirm, Cash App, Amazon Pay —
     // pay-later makes no sense for a waiver and cannot hold a deposit.
     'payment_method_types[0]': 'card',
@@ -116,8 +125,9 @@ export async function guestCheckout(sql: SqlFn, encryptionKey: string, request: 
     cancel_url: back,
     'metadata[source]': real ? 'guest-portal' : 'guest-portal-demo',
     'metadata[purpose]': real ? (b.purpose === 'checkin' ? 'checkin' : 'extra') : undefined,
-    // What was sold, for the books (recordSession): item:amount per line, held lines marked ~.
-    'metadata[lines]': encodeLines(lines.map(l => ({ item: short(l.item, 24) ?? (l.kind === 'hold' ? 'deposit' : 'other'), label: l.label, amount: Number(l.amount), hold: l.kind === 'hold' }))),
+    // What was sold, for the books (recordSession): item:amount per line.
+    // (the deposit is not one of them any more: metadata[deposit] below)
+    'metadata[lines]': encodeLines(charges.map(l => ({ item: short(l.item, 24) ?? 'other', label: l.label, amount: Number(l.amount) }))),
     // The picked early / late hour, so the paid session sets it in Hostaway (setPaidHours).
     'metadata[hours]': real ? encodeHours(lines) || undefined : undefined,
     // Extra nights bought: blocked in Hostaway once paid (owner, 2026-12-24: "it should block the nights once he pays").
@@ -126,9 +136,19 @@ export async function guestCheckout(sql: SqlFn, encryptionKey: string, request: 
     'metadata[unit]': short(b.stay?.unitId, 40),
     'metadata[unit_name]': short(b.stay?.unitName),
     'metadata[guest]': short(b.stay?.guest),
-    'payment_intent_data[description]': hold ? 'Guest check-in (deposit held, captured after check-out)' : 'Guest check-in',
+    'metadata[deposit]': deposit > 0 ? deposit : undefined,
+    'metadata[arrival]': deposit > 0 ? arrival ?? undefined : undefined,
+    'metadata[departure]': deposit > 0 ? departure ?? undefined : undefined,
   };
-  if (hold) p['payment_intent_data[capture_method]'] = 'manual';
+  if (charges.length) p['payment_intent_data[description]'] = 'Guest check-in';
+  else p.currency = 'usd';
+  if (deposit > 0) {
+    // A customer to keep the card on, and the guest's consent to the later hold, said above the button.
+    p.customer_creation = 'always';
+    if (charges.length) p['payment_intent_data[setup_future_usage]'] = 'off_session';
+    else p['setup_intent_data[description]'] = `Security deposit $${deposit} — held later, released after check-out`;
+    p['custom_text[submit][message]'] = depositConsent(deposit, plan);
+  }
   const pk = b.embedded ? await embedKey(sql, k.mode) : null;
   if (pk) {
     // Inside the portal: no redirect at all — the page hears onComplete and asks guestCheckoutState.
@@ -136,12 +156,12 @@ export async function guestCheckout(sql: SqlFn, encryptionKey: string, request: 
     p.ui_mode = 'embedded'; p.redirect_on_completion = 'never';
   }
   if (typeof b.email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)) p.customer_email = b.email;
-  lines.forEach((l, i) => {
+  charges.forEach((l, i) => {
     p[`line_items[${i}][quantity]`] = 1;
     p[`line_items[${i}][price_data][currency]`] = 'usd';
     p[`line_items[${i}][price_data][unit_amount]`] = toCents(Number(l.amount));
     p[`line_items[${i}][price_data][product_data][name]`] = l.label.slice(0, 120);
-    const d = l.kind === 'hold' ? 'Held on your card, released after check-out' : l.note;
+    const d = l.note;
     if (d) p[`line_items[${i}][price_data][product_data][description]`] = d.slice(0, 200);
   });
   try {
@@ -181,26 +201,26 @@ export async function guestCheckoutState(sql: SqlFn, encryptionKey: string, id: 
 
 type Charge = { id: string; created: number; amount: number; amount_captured: number; amount_refunded: number; captured: boolean;
   balance_transaction: { fee: number } | string | null };
-type Intent = { id: string; status: string; amount: number; amount_received: number; latest_charge: Charge | string | null };
-type Session = { id: string; status: string; payment_status: string; amount_total: number; livemode: boolean; created: number;
-  metadata: Record<string, string> | null; customer_details?: { name?: string | null } | null; payment_intent: Intent | string | null };
+type Intent = { id: string; status: string; amount: number; amount_received: number; latest_charge: Charge | string | null;
+  cancellation_reason?: string | null; canceled_at?: number | null; payment_method?: string | { id: string } | null };
+type Session = { id: string; status: string; payment_status: string; amount_total: number; livemode: boolean; created: number; mode?: string;
+  customer?: string | null; setup_intent?: string | null;
+  metadata: Record<string, string> | null; customer_details?: { name?: string | null; email?: string | null } | null; payment_intent: Intent | string | null };
 
 /** YYYY-MM-DD in Texas (the houses' day) for a Stripe timestamp. */
 const texasDay = (unix: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(unix * 1000));
 
+type PayFacts = { id: string; intentId: string | null; pi: Intent | null; ch: Charge | null; lines: PaidLine[]; livemode: boolean; created: number; total: number;
+  reservation: string | null; unit: string | null; unitName: string | null; guest: string | null; email: string | null; claim: string | null };
+
 /**
- * The session as it stands in Stripe → one `guest_payments` row. Called by the page's check and by the webhook, so it
- * is written whichever comes first and corrected by the other. A held (manual-capture) payment is `held` until the team
- * captures it; what is captured beyond the charges is the deposit kept, income too.
+ * One payment as Stripe has it → its `guest_payments` row: a Checkout session (recordSession) or a deposit hold placed by
+ * the clock (recordHold, keyed by its PaymentIntent). Held until captured; a partial capture keeps the charges plus what
+ * of the deposit was kept; a hold let go is dated, and a lapse (Stripe, after 7 days) is handled once (hold-lapse.ts).
  */
-export async function recordSession(sql: SqlFn, key: string, id: string, encryptionKey?: string): Promise<Session> {
-  const s = await stripeCall<Session>(key, 'GET', `/checkout/sessions/${id}`, { 'expand[0]': 'payment_intent.latest_charge.balance_transaction' });
-  if (s.status !== 'complete') return s;
-  const pi = typeof s.payment_intent === 'object' ? s.payment_intent : null;
-  const ch = pi && typeof pi.latest_charge === 'object' ? pi.latest_charge : null;
-  const m = s.metadata ?? {};
-  let lines: PaidLine[] = decodeLines(m.lines);
-  if (!lines.length) lines = [{ item: 'other', label: 'Guest payment', amount: s.amount_total / 100 }];
+async function writePayment(sql: SqlFn, encryptionKey: string | undefined, f: PayFacts) {
+  const { pi, ch } = f;
+  let lines = f.lines;
   const captured = ch?.captured ? ch.amount_captured / 100 : 0;
   // A partial capture lets the rest of the hold go, and Stripe counts that part in amount_refunded: only what came back
   // AFTER the capture is a refund.
@@ -215,16 +235,54 @@ export async function recordSession(sql: SqlFn, key: string, id: string, encrypt
     lines = [...lines.filter(l => !l.hold), ...(kept > 0 ? [{ item: 'deposit', label: itemLabel('deposit') + ' kept', amount: kept }] : [])];
   }
   const fee = ch && typeof ch.balance_transaction === 'object' && ch.balance_transaction ? ch.balance_transaction.fee / 100 : null;
-  const amount = ch?.captured ? captured : s.amount_total / 100;
+  const amount = ch?.captured ? captured : f.total;
   const refunded = back / 100;
   await sql`
     INSERT INTO guest_payments (account_id, session_id, payment_intent, livemode, reservation_id, unit_id, unit_name, guest, lines, amount, fee, refunded, status, paid_on, claim_id)
-    VALUES (1, ${s.id}, ${pi?.id ?? (typeof s.payment_intent === 'string' ? s.payment_intent : null)}, ${s.livemode}, ${m.reservation ?? null}, ${m.unit ?? null},
-            ${m.unit_name ?? null}, ${m.guest ?? s.customer_details?.name ?? null}, ${JSON.stringify(lines)}::jsonb, ${amount}, ${fee}, ${refunded}, ${status},
-            ${texasDay(ch?.created ?? s.created)}, ${/^\d+$/.test(m.claim ?? '') ? m.claim : null})
+    VALUES (1, ${f.id}, ${f.intentId}, ${f.livemode}, ${f.reservation}, ${f.unit},
+            ${f.unitName}, ${f.guest}, ${JSON.stringify(lines)}::jsonb, ${amount}, ${fee}, ${refunded}, ${status},
+            ${texasDay(ch?.created ?? f.created)}, ${f.claim})
     ON CONFLICT (account_id, session_id) DO UPDATE SET payment_intent = EXCLUDED.payment_intent, lines = EXCLUDED.lines, amount = EXCLUDED.amount,
       fee = COALESCE(EXCLUDED.fee, guest_payments.fee), refunded = EXCLUDED.refunded, status = EXCLUDED.status,
       guest = COALESCE(guest_payments.guest, EXCLUDED.guest), updated_at = now()`;
+  // A hold let go: when, and whether Stripe did it by itself after 7 days (136). The lapse is handled once (hold-lapse.ts):
+  // the stay's log says so and the extras that were inside go back to Pending.
+  if (released) {
+    const at = new Date(((pi?.canceled_at ?? 0) || Math.floor(Date.now() / 1000)) * 1000).toISOString();
+    const lapsed = pi?.cancellation_reason === 'automatic';
+    const [first] = await (sql`UPDATE guest_payments SET released_at = COALESCE(released_at, ${at}::timestamptz), lapsed = lapsed OR ${lapsed}
+                              WHERE account_id = 1 AND session_id = ${f.id} AND NOT lapsed RETURNING ${lapsed}::boolean AS lapsed` as Promise<{ lapsed: boolean }[]>)
+      .catch(() => [] as { lapsed: boolean }[]);  // before 136: nothing more to do
+    if (first?.lapsed) {
+      await onLapse(sql, encryptionKey, { sessionId: f.id, reservationId: f.reservation, unitId: f.unit, unitName: f.unitName,
+        guest: f.guest, email: f.email, lines, livemode: f.livemode, releasedAt: at })
+        .catch(e => console.error('hold lapse', f.id, e));
+    }
+  }
+  return { status, refunded };
+}
+
+/**
+ * The session as it stands in Stripe → one `guest_payments` row. Called by the page's check and by the webhook, so it
+ * is written whichever comes first and corrected by the other. A held (manual-capture) payment is `held` until the team
+ * captures it; what is captured beyond the charges is the deposit kept, income too.
+ */
+export async function recordSession(sql: SqlFn, key: string, id: string, encryptionKey?: string): Promise<Session> {
+  const s = await stripeCall<Session>(key, 'GET', `/checkout/sessions/${id}`, { 'expand[0]': 'payment_intent.latest_charge.balance_transaction' });
+  if (s.status !== 'complete') return s;
+  const pi = typeof s.payment_intent === 'object' ? s.payment_intent : null;
+  const ch = pi && typeof pi.latest_charge === 'object' ? pi.latest_charge : null;
+  const m = s.metadata ?? {};
+  // The deposit apart (137, 2026-12-24): this session saved the card; the hold is scheduled for when it protects the check-out.
+  if (Number(m.deposit) > 0) await saveDepositCard(sql, key, s, encryptionKey).catch(e => console.error('deposit card', s.id, e));
+  // Only a card saved (a deposit and nothing to pay today): no money moved, nothing for the books.
+  if (s.mode === 'setup') return s;
+  const lines: PaidLine[] = decodeLines(m.lines);
+  if (!lines.length) lines.push({ item: 'other', label: 'Guest payment', amount: s.amount_total / 100 });
+  const { status, refunded } = await writePayment(sql, encryptionKey, { id: s.id, pi, ch, lines, livemode: s.livemode, created: s.created,
+    total: (s.amount_total ?? 0) / 100, reservation: m.reservation ?? null, unit: m.unit ?? null, unitName: m.unit_name ?? null,
+    guest: m.guest ?? s.customer_details?.name ?? null, email: s.customer_details?.email ?? null, claim: /^\d+$/.test(m.claim ?? '') ? m.claim! : null,
+    intentId: pi?.id ?? (typeof s.payment_intent === 'string' ? s.payment_intent : null) });
   // Anything paid by card in the portal — an extra or the check-in bill, captured or held with the deposit (its charges are
   // taken when the hold is released or kept) — cancels the open Resolution Center request for the same kind (dropRcItems).
   // Was 'paid' + 'extra' only: Tiffani McCain (2026-12-10) paid the pet fee with the deposit and its RC request stayed open.
@@ -238,6 +296,27 @@ export async function recordSession(sql: SqlFn, key: string, id: string, encrypt
     if (refunded > 0) await syncChargeRefund(sql, m.charge, refunded);
   }
   return s;
+}
+
+/**
+ * A deposit hold the clock placed (deposit-hold.ts) → its `guest_payments` row, keyed by the PaymentIntent (no Checkout
+ * session behind it), and its `deposit_holds` row closed once it is let go or captured.
+ */
+export async function recordHold(sql: SqlFn, key: string, piId: string, encryptionKey?: string): Promise<void> {
+  const pi = await stripeCall<Intent & { livemode: boolean; created: number; metadata: Record<string, string> | null }>(key, 'GET', `/payment_intents/${piId}`,
+    { 'expand[0]': 'latest_charge.balance_transaction' });
+  const ch = typeof pi.latest_charge === 'object' ? pi.latest_charge : null;
+  const m = pi.metadata ?? {};
+  const { status } = await writePayment(sql, encryptionKey, { id: pi.id, intentId: pi.id, pi, ch, livemode: pi.livemode, created: pi.created,
+    lines: [{ item: 'deposit', label: itemLabel('deposit'), amount: pi.amount / 100, hold: true }], total: pi.amount / 100,
+    reservation: m.reservation ?? null, unit: m.unit ?? null, unitName: m.unit_name ?? null, guest: m.guest ?? null, email: null, claim: null });
+  if (status !== 'held') await sql`UPDATE deposit_holds SET status = 'done', updated_at = now() WHERE account_id = 1 AND payment_intent = ${pi.id} AND status = 'held'`;
+}
+
+/** Any row of Payments re-read from Stripe: a Checkout session (cs_…) or a deposit hold (pi_…). */
+export async function recordPayment(sql: SqlFn, key: string, id: string, encryptionKey?: string): Promise<void> {
+  if (id.startsWith('pi_')) await recordHold(sql, key, id, encryptionKey);
+  else await recordSession(sql, key, id, encryptionKey);
 }
 
 /** Stripe-Signature: t=…,v1=… — HMAC-SHA256 of `${t}.${body}` with the endpoint's secret, within five minutes. */
@@ -255,7 +334,7 @@ export async function stripeSignatureOk(secret: string, header: string, body: st
 /**
  * POST /api/report-link?stripe-event — Stripe's webhook (Settings → Integrations → Stripe → webhook secret). The event
  * is only a hint: the session is re-read from Stripe, so a forged or stale body can change nothing.
- * Events: checkout.session.completed · charge.captured · charge.refunded.
+ * Events: checkout.session.completed · charge.captured · charge.refunded · payment_intent.canceled.
  */
 export async function stripeWebhook(sql: SqlFn, encryptionKey: string, request: Request): Promise<Response> {
   const body = await request.text();
@@ -269,12 +348,14 @@ export async function stripeWebhook(sql: SqlFn, encryptionKey: string, request: 
   const o = ev.data.object;
   let sessionId: string | null = null;
   if (ev.type.startsWith('checkout.session.')) sessionId = o.metadata?.source?.startsWith('guest-portal') ? o.id : null;
-  else if (ev.type === 'charge.captured' || ev.type === 'charge.refunded') {
-    const [row] = o.payment_intent ? await sql`SELECT session_id FROM guest_payments WHERE account_id = 1 AND payment_intent = ${o.payment_intent}` as { session_id: string }[] : [];
+  else if (ev.type === 'charge.captured' || ev.type === 'charge.refunded' || ev.type === 'payment_intent.canceled') {
+    // A hold let go (the team's Release, or Stripe after 7 days — hold-lapse.ts): the event's object is the intent itself.
+    const pi = ev.type === 'payment_intent.canceled' ? o.id : o.payment_intent;
+    const [row] = pi ? await sql`SELECT session_id FROM guest_payments WHERE account_id = 1 AND payment_intent = ${pi}` as { session_id: string }[] : [];
     sessionId = row?.session_id ?? null;
   }
   // Not ours (a vendor payout, another product) → 200 so Stripe stops retrying.
-  if (sessionId) await recordSession(sql, k.key, sessionId, encryptionKey);
+  if (sessionId) await recordPayment(sql, k.key, sessionId, encryptionKey);
   return Response.json({ ok: true, recorded: !!sessionId });
 }
 

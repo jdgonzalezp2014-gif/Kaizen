@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captureFor, chargesOf, collectedOf, holdEndsOn, holdOf, nextDay, paymentState, periodOf, pickOf, refundable, reminderText, share, tally, typeOf } from './payments-desk.ts';
+import { captureFor, chargesOf, eventText, holdDaysLeft, lapseOf, collectedOf, holdEndsOn, holdOf, nextDay, paymentState, periodOf, pickOf, refundable, reminderText, share, tally, typeOf } from './payments-desk.ts';
 
 test('reminder: card link, or the Airbnb request first', () => {
   assert.equal(reminderText({ first: 'Ravi', unit: 'P2-4304', what: 'damage waiver', amount: 60, method: 'rc', link: 'https://x/guest/1.a' }),
@@ -79,4 +79,27 @@ test('a custom period', () => {
   assert.equal(periodOf('2026-11-01', 'x'), null);
   assert.equal(periodOf('2022-01-01', '2026-11-01'), null);
   assert.equal(nextDay('2026-12-31'), '2027-01-01');
+});
+
+test('a lapsed hold: the deposit and the extras inside it, the extras back to Pending', () => {
+  const l = lapseOf([{ item: 'deposit', label: 'Security deposit', amount: 350, hold: true }, { item: 'early-checkin', label: 'Early check-in', amount: 20 }, { item: 'pet', label: 'Pet fee', amount: 150 }]);
+  assert.equal(l.hold, 350);
+  assert.equal(l.amount, 170);
+  assert.deepEqual(l.charges.map(c => c.item), ['early-checkin', 'pet']);
+  assert.match(l.reason, /Early check-in \+ Pet fee \(\$170\.00\) back to Pending/);
+  const only = lapseOf([{ item: 'deposit', label: 'Security deposit', amount: 350, hold: true }]);
+  assert.equal(only.charges.length, 0);
+  assert.doesNotMatch(only.reason, /Pending/);
+});
+
+test('days left on a hold', () => {
+  assert.equal(holdDaysLeft('2026-12-29', '2026-12-24'), 5);
+  assert.equal(holdDaysLeft('2026-12-24', '2026-12-24'), 0);
+  assert.equal(holdDaysLeft('2026-12-20', '2026-12-24'), -4);
+});
+
+test('what was done with a payment, as the reservation shows it', () => {
+  assert.equal(eventText({ kind: 'lapse', amount: 350, reason: null, at: '2026-12-20T10:00:00Z', by: 'Stripe (hold lapsed)' }), '○ Hold of $350.00 lapsed in Stripe (7 days), nothing charged · 2026-12-20');
+  assert.equal(eventText({ kind: 'release', amount: 350, reason: null, at: '2026-12-26 09:00', by: 'juan@x.com' }), '○ Deposit $350.00 released · 2026-12-26 · by juan');
+  assert.equal(eventText({ kind: 'refund', amount: 60, reason: 'Early check-in: not used', at: '2026-12-26', by: 'ana@x.com' }), '↺ Refunded $60.00 · 2026-12-26 · by ana — Early check-in: not used');
 });
