@@ -158,6 +158,18 @@ export function matchesFilter(r: InboxRow, f: InboxFilter, today: DateStr): bool
   if (f === 'issue') return !!r.issue;
   return true;
 }
+/** How far a search looks back, step by step, in months (owner, 2026-12-26); 0 = everything. */
+export const FIND_STEPS = [3, 6, 12, 24, 0] as const;
+export const findSpan = (months: number) => months === 0 ? 'the whole history' : months < 12 ? `the last ${months} months` : months === 12 ? 'the last year' : `the last ${months / 12} years`;
+export const nextFind = (months: number): number | null => FIND_STEPS[FIND_STEPS.indexOf(months as 3) + 1] ?? null;
+/** The first day a search of `months` reads; null = no limit. */
+export function findSince(today: DateStr, months: number): string | null {
+  if (!months) return null;
+  const d = new Date(`${today.slice(0, 7)}-01T12:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - months);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  return `${d.toISOString().slice(0, 7)}-${String(Math.min(Number(today.slice(8, 10)), last)).padStart(2, '0')}`;
+}
 /** The list's order: the last message of either side, newest first. */
 export const byLatest = (a: Pick<InboxRow, 'lastAt'>, b: Pick<InboxRow, 'lastAt'>) => (b.lastAt ?? '').localeCompare(a.lastAt ?? '');
 /** A page just read, over the rows already on screen: the fresh copy wins, nothing loaded is dropped, newest first. */

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { aiPrompt, linkBySms, vrboSplit, SMS_ONE, TEXTED, condMet, RECIPES, phaseOf, stayOrder, portalLines, appliesTo, awaitingReply, scopeWords, threadTabs, tabOf, waits, dueAt, fill, guestAiFrom, guideFacts, hostawayIso, isPortalUrl, maskPhone, matchesFilter, mergeThread, senderName, pendingOf, caseLine, planFor,
-  portalLink, stageOf, stayWindow, suggestionFromAi, varsFor, whenWords, zonedInstant, type InboxRow, type Stay, type Template, type ThreadMsg, bookingLinks, condWords, condsOf, paidOf, signedOf, mergeRows, pageEnd } from './inbox.ts';
+  portalLink, stageOf, stayWindow, suggestionFromAi, varsFor, whenWords, zonedInstant, type InboxRow, type Stay, type Template, type ThreadMsg, bookingLinks, condWords, condsOf, paidOf, signedOf, mergeRows, pageEnd, findSince, findSpan, nextFind } from './inbox.ts';
 
 const stay: Stay = { reservationId: '71', listingId: '9', listing: 'P2-1406', guest: 'Ana Ruiz', arrival: '2026-11-20', departure: '2026-11-23', status: 'new', bookedAt: '2026-11-10T15:00:00Z' };
 const tpl = (o: Partial<Template>): Template => ({ id: 't1', name: 'Welcome', body: 'Hi {{first_name}}', channel: 'hostaway', trigger: 'before_checkin', offsetHours: 24, active: true, listingIds: null, conditions: [], holdHours: null, ...o });
@@ -372,4 +372,13 @@ test('the list: newest message first, a refresh keeps the older rows, a page kno
   assert.equal(merged[0]!.lastAt, '2026-12-26T12:00:00Z');
   assert.equal(pageEnd([r('a', '2026-12-26T10:00:00Z'), r('b', '2026-12-23T10:00:00Z')], 2), '2026-12-23T10:00:00Z');
   assert.equal(pageEnd([r('a', '2026-12-26T10:00:00Z')], 2), null);
+});
+
+test('search steps back: 3 months, 6, a year, two, everything', () => {
+  const seen: number[] = []; for (let m: number | null = 3; m !== null; m = nextFind(m)) seen.push(m);
+  assert.deepEqual(seen, [3, 6, 12, 24, 0]);
+  assert.equal(findSince('2026-12-26', 3), '2026-09-26');
+  assert.equal(findSince('2026-05-31', 3), '2026-02-28');
+  assert.equal(findSince('2026-12-26', 0), null);
+  assert.equal(findSpan(3), 'the last 3 months'); assert.equal(findSpan(24), 'the last 2 years');
 });

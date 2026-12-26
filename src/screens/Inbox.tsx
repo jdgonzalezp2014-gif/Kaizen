@@ -7,9 +7,9 @@
  * paragraphs — the how-to sits behind each "?" (CLAUDE.md); what a state or a limit says stays on screen.
  */
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { saveTurnover, getStayPayments, getInbox, getInboxSms, getInboxStay, getInboxThread, inboxAction, inboxExtend, inboxSuggest, saveClaim, todoAction, type ExtendFit, type StayCase,
+import { saveTurnover, getStayPayments, getInbox, findInbox, getInboxSms, getInboxStay, getInboxThread, inboxAction, inboxExtend, inboxSuggest, saveClaim, todoAction, type ExtendFit, type StayCase,
   type InboxList, type InboxNext, type InboxSms, type InboxThread } from '../api.ts';
-import { FILTERS, MAX_BODY, STAGE_LABEL, bookingLinks, channelLabel, fill, matchesFilter, mergeRows, searchHit, stageOf, tabOf, threadTabs, varsFor, waits,
+import { FILTERS, MAX_BODY, STAGE_LABEL, bookingLinks, channelLabel, fill, findSpan, matchesFilter, nextFind, mergeRows, searchHit, stageOf, tabOf, threadTabs, varsFor, waits,
   type Channel, type InboxFilter, type InboxRow, type Planned, type Suggestion, type ThreadMsg, type ThreadTab, type Via } from '../lib/inbox.ts';
 import { segments } from '../lib/sms.ts';
 import { HOURS, hourWord, timeOfHour } from '../lib/stay-time.ts';
@@ -102,9 +102,32 @@ export function Inbox({ canSend, canSetup, canTodos, canClaims = false, canPayme
     if (hit) { setOpenId(hit.conversationId); setParams({ c: hit.conversationId, r: null }, { replace: true }); }
   }, [rows]);
 
+  // Search (owner, 2026-12-26): what is loaded answers at once; Hostaway's last 3 months are read by themselves, further back on a press.
+  const text = q.trim();
+  const [old, setOld] = useState<InboxRow[]>([]);
+  const [find, setFind] = useState<{ text: string; months: number; done: number; left: number; broad: boolean; ids: string[]; busy: boolean; err: string } | null>(null);
+  const asked = useRef('');
+  const look = (t: string, months: number, skip: number) => {
+    setFind(f => f?.text === t ? { ...f, months, busy: true, err: '' } : { text: t, months, done: 0, left: 0, broad: false, ids: [], busy: true, err: '' });
+    const fail = (m: string) => { if (asked.current === t) setFind(f => f && { ...f, busy: false, err: m }); };
+    return findInbox(t, months, skip).then(r => {
+      if (!r.ok) { fail(r.message ?? 'Could not search Hostaway.'); return; }
+      if (asked.current !== t) return;
+      setOld(prev => mergeRows(prev, r.rows));
+      setFind(f => f && { ...f, busy: false, done: r.found?.done ?? 0, left: r.found?.left ?? 0, broad: !!r.found?.broad, ids: [...f.ids, ...r.rows.map(x => x.conversationId)] });
+    }).catch(e => fail(String(e)));
+  };
+  useEffect(() => {
+    asked.current = text; setFind(null);
+    if (text.length < 2) return;
+    const t = setTimeout(() => void look(text, 3, 0), 500);
+    return () => clearTimeout(t);
+  }, [text]);
+
   const today = list?.today ?? '';
-  const shown = useMemo(() => rows.filter(r => matchesFilter(r, filter, today) && searchHit(r, q)), [rows, filter, q, today]);
-  const open = rows.find(r => r.conversationId === openId) ?? null;
+  const shown = useMemo(() => (text ? mergeRows(old, rows) : rows).filter(r => matchesFilter(r, filter, today) && (searchHit(r, q) || !!find?.ids.includes(r.conversationId))), [rows, old, find, filter, q, today]);
+  const open = rows.find(r => r.conversationId === openId) ?? old.find(r => r.conversationId === openId) ?? null;
+  const further = find ? nextFind(find.months) : null;
   const pick = (id: string | null) => { setOpenId(id); setParams({ c: id }, { replace: true }); };
   const showAuto = (on: boolean) => { setAuto(on); setParams({ v: on ? 'auto' : null }, { replace: true }); if (!on) void load(); };
   const nWait = rows.filter(waits).length;
@@ -126,7 +149,7 @@ export function Inbox({ canSend, canSetup, canTodos, canClaims = false, canPayme
             <button type="button" className="ix-icon-btn" title="Refresh" aria-label="Refresh" disabled={loading} onClick={() => void load()}><Icon n="repeat" /></button>
           </span>
         </div>
-        <label className="ix-search"><Icon n="search" /><input type="search" value={q} placeholder="Guest or listing" aria-label="Search guest or listing" onChange={e => setQ(e.target.value)} /></label>
+        <label className="ix-search"><Icon n="search" /><input type="search" value={q} placeholder="Guest or listing" aria-label="Search guest or listing" onChange={e => { if (!q) setFilter('all'); setQ(e.target.value); }} /></label>
         <div className="ix-filters" role="tablist" aria-label="Filter">
           {FILTERS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={filter === k} className={`ix-pill ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>
             {l}{k === 'unread' && nWait > 0 && <span className="ix-count">{nWait}</span>}</button>)}
@@ -151,9 +174,21 @@ export function Inbox({ canSend, canSetup, canTodos, canClaims = false, canPayme
             </button>
           </li>)}
         </ul>
+        {text.length >= 2 ? <>
+          {(!find || find.busy) && <p className="note ix-pad" role="status">Searching {findSpan(find?.months ?? 3)}…</p>}
+          {find && !find.busy && <>
+            {find.err ? <p className="banner error">{find.err}</p>
+              : <p className="note ix-pad" role="status">{find.left > 0 ? `${find.left} more in ${findSpan(find.months)}.` : shown.length ? `That is all in ${findSpan(find.months)}.` : `Nothing in ${findSpan(find.months)}.`}
+                {find.broad && ' Many listings match: type the full name to search one.'}</p>}
+            {find.err ? <button type="button" className="ix-more" onClick={() => void look(text, find.months, find.done)}>Try again</button>
+              : find.left > 0 ? <button type="button" className="ix-more" onClick={() => void look(text, find.months, find.done)}>Show more</button>
+              : further !== null && <button type="button" className="ix-more" onClick={() => void look(text, further, find.done)}>{further ? `Search ${findSpan(further)}` : 'Search everything'}</button>}
+          </>}
+        </> : <>
         {loading && <p className="note ix-pad">Loading…</p>}
         {!loading && !shown.length && !err && <p className="note ix-pad">No conversations here.</p>}
         {!loading && older && <button type="button" className="ix-more" onClick={() => void load(true)}>Show older</button>}
+        </>}
       </aside>
 
       {open && list

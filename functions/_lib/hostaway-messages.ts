@@ -67,6 +67,24 @@ export async function fetchConversations(creds: HostawayCredentials, limit = 50,
   return (await get(creds, `/conversations?limit=${limit}&offset=${offset}&includeResources=1`)).map(rowOf);
 }
 
+/**
+ * Search past the loaded list (owner, 2026-12-26). /conversations ignores every search parameter; /reservations has `match`
+ * (guest's name, any part), `listingId` and `latestActivityStart` — checked against the live account that day. Newest
+ * activity first; `skip` = matches already shown. Each match is one more call for its conversation, so they come 8 at a time.
+ */
+export async function findConversations(creds: HostawayCredentials, o: { text: string; listingIds: string[]; since: string | null; skip: number }):
+  Promise<{ rows: ConversationRow[]; done: number; left: number }> {
+  const span = `limit=100${o.since ? `&latestActivityStart=${o.since}` : ''}`;
+  const lists = await Promise.all([get(creds, `/reservations?${span}&match=${encodeURIComponent(o.text)}`),
+    ...o.listingIds.map(l => get(creds, `/reservations?${span}&listingId=${encodeURIComponent(l)}`))]);
+  const at = new Map(lists.flat().map(r => [String(r.id), str(r.latestActivityOn) ?? '']));
+  const ids = [...at].sort((a, b) => b[1].localeCompare(a[1])).map(([k]) => k);
+  if (/^\d{6,}$/.test(o.text) && !at.has(o.text)) ids.unshift(o.text);
+  const page = ids.slice(o.skip, o.skip + 8);
+  const rows = (await Promise.all(page.map(r => fetchConversationOf(creds, r)))).filter(c => c !== null);
+  return { rows, done: o.skip + page.length, left: Math.max(0, ids.length - o.skip - page.length) };
+}
+
 /** One stay's conversation — null when the guest and the host never wrote (a direct booking with no email thread). */
 export async function fetchConversationOf(creds: HostawayCredentials, reservationId: string): Promise<ConversationRow | null> {
   const rows = await get(creds, `/conversations?reservationId=${encodeURIComponent(reservationId)}&limit=5&includeResources=1`);

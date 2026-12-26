@@ -1,5 +1,6 @@
 /**
  * /api/inbox — Guest Services → Inbox, the CRM (owner, 2026-11-16). One reservation, everything about its guest:
+ *   GET ?find=&months=&skip=         → the same rows, searched in Hostaway's history (guest or listing)
  *   GET                              → the list: Hostaway's conversations (latest first) with their stay, open to-dos and waiting messages
  *   GET ?conversation=<id>&reservation=<id> → one stay: the thread (Hostaway + Kaizen's outbox), its to-dos, its automatic plan, its portal link
  *   GET ?sms=<reservation id>        → the guest's SMS thread in Quo (the phone number never leaves the server)
@@ -20,12 +21,12 @@ import { readGuestAi, suggestFor } from '../_lib/guest-ai.ts';
 import { draftOf } from '../_lib/guest-events.ts';
 import { openEvents } from '../_lib/guest-events.ts';
 import { GUEST_TZ, deliver, fireStay, guestLive, loadTemplates, outMsg, portalFor, type OutRow } from '../_lib/guest-outbox.ts';
-import { fetchConversation, fetchConversationOf, fetchConversations, fetchMessages, fetchTeam } from '../_lib/hostaway-messages.ts';
+import { findConversations, fetchConversation, fetchConversationOf, fetchConversations, fetchMessages, fetchTeam } from '../_lib/hostaway-messages.ts';
 import { quoThread } from '../_lib/quo.ts';
 import { fetchCalendar } from '../_lib/hostaway.ts';
 import { calendarFit } from '../../src/lib/guest-portal.ts';
 import { todayIn } from '../../src/lib/dates.ts';
-import { HOUSE_VARS, MAX_BODY, isVia, maskPhone, mergeThread, pendingOf, caseLine, planFor, senderName, type Channel, type InboxRow, mergeRows, pageEnd } from '../../src/lib/inbox.ts';
+import { HOUSE_VARS, MAX_BODY, isVia, maskPhone, mergeThread, pendingOf, caseLine, planFor, senderName, type Channel, type InboxRow, mergeRows, pageEnd, findSince, FIND_STEPS } from '../../src/lib/inbox.ts';
 
 const ID = /^\d{1,20}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -151,11 +152,21 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     // One reservation's conversation in the list's own shape (owner, 2026-11-29: Payments opens the stay in a pop-up).
     const stayOnly = q.get('stay');
     if (stayOnly !== null && !ID.test(stayOnly)) return bad('Which stay?');
+    // Search beyond the loaded list: `?find=<guest or listing>&months=3&skip=0`.
+    const find = q.get('find')?.trim().slice(0, 80) ?? '';
+    if (q.get('find') !== null && find.length < 2) return bad('Type at least two letters.');
+    const months = Number(q.get('months') ?? 3);
+    if (find && !FIND_STEPS.some(s => s === months)) return bad('How far back?');
+    const listings = !find ? [] : (await (sql`SELECT id::text AS id FROM units WHERE account_id = 1 AND position(lower(${find}) IN lower(name)) > 0` as Promise<{ id: string }[]>)).map(u => u.id);
+    // A few letters that name many listings ("P2") are not read one by one: the screen asks for the whole name.
+    const broad = listings.length > 3;
+    let found = { done: 0, left: 0 };
     const canClaims = can((await accessOf(sql, who)).permissions, 'claims');
     const PAGE = 50;
     const before = Date.parse(q.get('before') ?? '') || null;
     const [page, units, tasks, waiting, templates, live, ai, acct, events, drafts, issues, cases] = await Promise.all([
-      stayOnly ? fetchConversationOf(creds, stayOnly).then(c => c ? [c] : []) : fetchConversations(creds, PAGE, offset),
+      find ? findConversations(creds, { text: find, listingIds: broad ? [] : listings, since: findSince(today, months), skip: Math.max(0, Math.min(500, Math.trunc(Number(q.get('skip'))) || 0)) })
+        .then(f => { found = f; return f.rows; }) : stayOnly ? fetchConversationOf(creds, stayOnly).then(c => c ? [c] : []) : fetchConversations(creds, PAGE, offset),
       sql`SELECT id::text AS id, name FROM units WHERE account_id = 1` as Promise<{ id: string; name: string }[]>,
       sql`SELECT reservation_id AS id, count(*)::int AS n FROM todos
            WHERE account_id = 1 AND deleted_at IS NULL AND done_at IS NULL AND reservation_id IS NOT NULL GROUP BY 1` as Promise<{ id: string; n: number }[]>,
@@ -179,7 +190,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     ]);
     // Hostaway's page misses guests who wrote after a long silence or were never answered (pageEnd): the webhook's record
     // names them, and each is read by itself. Newest first and capped — Hostaway allows about 15 calls in 10 seconds.
-    const end = stayOnly ? null : pageEnd(page, PAGE);
+    const end = stayOnly || find ? null : pageEnd(page, PAGE);
     const missed = !end ? [] : await (sql`SELECT conversation_id AS id FROM guest_events
         WHERE account_id = 1 AND kind = 'message' AND conversation_id IS NOT NULL AND NOT (conversation_id = ANY(${page.map(c => c.conversationId)}))
         GROUP BY 1 HAVING max(COALESCE(msg_at, created_at)) > ${end}::timestamptz
@@ -207,7 +218,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
       tasks: nTasks.get(c.reservationId) ?? 0, scheduled: nWait.get(c.reservationId) ?? 0, noReply: quiet(c), drafted: drafted.has(c.conversationId), issue: issueOf.get(c.reservationId) ?? null,
       pending: pendingOf(nTasks.get(c.reservationId) ?? 0, casesOf.get(c.reservationId) ?? []),
     }));
-    return json({ ok: true, rows, today, more: !stayOnly && page.length === PAGE, next: { offset: offset + PAGE, before: end }, live, aiMode: ai.mode, quo: acct[0]?.quo === true, templates });
+    return json({ ok: true, rows, today, ...(find ? { found: { done: found.done, left: found.left, broad } } : {}), more: !stayOnly && !find && page.length === PAGE, next: { offset: offset + PAGE, before: end }, live, aiMode: ai.mode, quo: acct[0]?.quo === true, templates });
   } catch (e) {
     return bad(`Hostaway: ${e instanceof Error ? e.message : String(e)}`, 502);
   }
