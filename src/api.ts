@@ -1128,7 +1128,9 @@ export async function addStripeDomain(domain: string): Promise<{ ok: boolean; me
 
 // ── Guest Services → Inbox, the CRM (2026-11-16) ──
 import type { GuestAi, InboxRow, Planned, Suggestion as ReplySuggestion, Template, ThreadMsg, MsgStatus } from './lib/inbox.ts';
-export interface InboxList { ok: true; rows: InboxRow[]; today: string; more: boolean; live: boolean; aiMode: 'off' | 'suggest'; quo: boolean; templates: Template[] }
+/** Where the page after this one starts, and how far back this one reached. */
+export interface InboxNext { offset: number; before: string | null }
+export interface InboxList { ok: true; rows: InboxRow[]; today: string; more: boolean; next: InboxNext; live: boolean; aiMode: 'off' | 'suggest'; quo: boolean; templates: Template[] }
 export interface StayTask { id: string; title: string; status: string; priority: string; kind: string; dueOn: string | null; assignee: string | null; done: boolean;
   /** A purchase order (made as an order). */
   order?: boolean }
@@ -1153,7 +1155,7 @@ export const getInboxEvents = (since: number) => call<InboxEvents | Fail>(`/api/
 export interface Automations { ok: true; templates: Template[]; stats: { id: string; status: MsgStatus; n: number; last: string | null }[]; units: { id: string; name: string }[]; live: boolean }
 export const getAutomations = () => call<Automations | Fail>('/api/inbox?automations=1');
 export interface InboxSms { ok: true; connected: boolean; phone: string | null; phoneConfirmed?: boolean; note: string; messages: ThreadMsg[] }
-export const getInbox = (offset = 0) => call<InboxList | Fail>(`/api/inbox${offset ? `?offset=${offset}` : ''}`);
+export const getInbox = (next?: InboxNext | null) => call<InboxList | Fail>(`/api/inbox${next ? `?offset=${next.offset}${next.before ? `&before=${encodeURIComponent(next.before)}` : ''}` : ''}`);
 export const getInboxThread = (conversationId: string, reservationId: string) =>
   call<InboxThread | Fail>(`/api/inbox?conversation=${encodeURIComponent(conversationId)}&reservation=${encodeURIComponent(reservationId)}`);
 /** One reservation's conversation, shaped like the list (the stay pop-up). */

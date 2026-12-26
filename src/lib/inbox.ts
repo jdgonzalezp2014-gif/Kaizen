@@ -158,6 +158,21 @@ export function matchesFilter(r: InboxRow, f: InboxFilter, today: DateStr): bool
   if (f === 'issue') return !!r.issue;
   return true;
 }
+/** The list's order: the last message of either side, newest first. */
+export const byLatest = (a: Pick<InboxRow, 'lastAt'>, b: Pick<InboxRow, 'lastAt'>) => (b.lastAt ?? '').localeCompare(a.lastAt ?? '');
+/** A page just read, over the rows already on screen: the fresh copy wins, nothing loaded is dropped, newest first. */
+export function mergeRows<T extends Pick<InboxRow, 'conversationId' | 'lastAt'>>(prev: T[], fresh: T[]): T[] {
+  const m = new Map(prev.map(r => [r.conversationId, r]));
+  for (const r of fresh) m.set(r.conversationId, r);
+  return [...m.values()].sort(byLatest);
+}
+/**
+ * Hostaway orders its conversations by when the HOST last wrote (seen 2026-12-26): a guest answering a two-week-old
+ * message sat at position 127, one never answered at the very end. `pageEnd` is how far back a page reaches (null = to
+ * the end); a guest message newer than that whose conversation is not on the page has to be fetched by itself.
+ */
+export const pageEnd = (page: Pick<InboxRow, 'lastAt'>[], size: number): string | null =>
+  page.length < size ? null : page.reduce<string | null>((min, r) => r.lastAt && (!min || r.lastAt < min) ? r.lastAt : min, null);
 export const searchHit = (r: InboxRow, q: string) => {
   const n = q.trim().toLowerCase();
   return !n || `${r.guest} ${r.listing} ${r.reservationId}`.toLowerCase().includes(n);

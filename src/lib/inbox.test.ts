@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { aiPrompt, linkBySms, vrboSplit, SMS_ONE, TEXTED, condMet, RECIPES, phaseOf, stayOrder, portalLines, appliesTo, awaitingReply, scopeWords, threadTabs, tabOf, waits, dueAt, fill, guestAiFrom, guideFacts, hostawayIso, isPortalUrl, maskPhone, matchesFilter, mergeThread, senderName, pendingOf, caseLine, planFor,
-  portalLink, stageOf, stayWindow, suggestionFromAi, varsFor, whenWords, zonedInstant, type InboxRow, type Stay, type Template, type ThreadMsg, bookingLinks, condWords, condsOf, paidOf, signedOf } from './inbox.ts';
+  portalLink, stageOf, stayWindow, suggestionFromAi, varsFor, whenWords, zonedInstant, type InboxRow, type Stay, type Template, type ThreadMsg, bookingLinks, condWords, condsOf, paidOf, signedOf, mergeRows, pageEnd } from './inbox.ts';
 
 const stay: Stay = { reservationId: '71', listingId: '9', listing: 'P2-1406', guest: 'Ana Ruiz', arrival: '2026-11-20', departure: '2026-11-23', status: 'new', bookedAt: '2026-11-10T15:00:00Z' };
 const tpl = (o: Partial<Template>): Template => ({ id: 't1', name: 'Welcome', body: 'Hi {{first_name}}', channel: 'hostaway', trigger: 'before_checkin', offsetHours: 24, active: true, listingIds: null, conditions: [], holdHours: null, ...o });
@@ -363,4 +363,13 @@ test('weekly: the first time the weekday + hour falls inside the stay', () => {
   assert.equal(dueAt(tue, { ...base, arrival: '2026-12-06', departure: '2026-12-08' }, tz), null);
   assert.equal(whenWords(t), 'Monday, 7 PM, when the guest is in');
   assert.equal(phaseOf({ trigger: 'weekly' }), 'during');
+});
+
+test('the list: newest message first, a refresh keeps the older rows, a page knows how far back it reaches', () => {
+  const r = (conversationId: string, lastAt: string | null) => ({ conversationId, lastAt });
+  const merged = mergeRows([r('a', '2026-12-26T10:00:00Z'), r('old', '2026-12-01T10:00:00Z')], [r('b', '2026-12-26T11:00:00Z'), r('a', '2026-12-26T12:00:00Z'), r('none', null)]);
+  assert.deepEqual(merged.map(x => x.conversationId), ['a', 'b', 'old', 'none']);
+  assert.equal(merged[0]!.lastAt, '2026-12-26T12:00:00Z');
+  assert.equal(pageEnd([r('a', '2026-12-26T10:00:00Z'), r('b', '2026-12-23T10:00:00Z')], 2), '2026-12-23T10:00:00Z');
+  assert.equal(pageEnd([r('a', '2026-12-26T10:00:00Z')], 2), null);
 });

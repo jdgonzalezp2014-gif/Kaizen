@@ -25,7 +25,7 @@ import { quoThread } from '../_lib/quo.ts';
 import { fetchCalendar } from '../_lib/hostaway.ts';
 import { calendarFit } from '../../src/lib/guest-portal.ts';
 import { todayIn } from '../../src/lib/dates.ts';
-import { HOUSE_VARS, MAX_BODY, isVia, maskPhone, mergeThread, pendingOf, caseLine, planFor, senderName, type Channel, type InboxRow } from '../../src/lib/inbox.ts';
+import { HOUSE_VARS, MAX_BODY, isVia, maskPhone, mergeThread, pendingOf, caseLine, planFor, senderName, type Channel, type InboxRow, mergeRows, pageEnd } from '../../src/lib/inbox.ts';
 
 const ID = /^\d{1,20}$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -152,8 +152,10 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
     const stayOnly = q.get('stay');
     if (stayOnly !== null && !ID.test(stayOnly)) return bad('Which stay?');
     const canClaims = can((await accessOf(sql, who)).permissions, 'claims');
-    const [convs, units, tasks, waiting, templates, live, ai, acct, events, drafts, issues, cases] = await Promise.all([
-      stayOnly ? fetchConversationOf(creds, stayOnly).then(c => c ? [c] : []) : fetchConversations(creds, 50, offset),
+    const PAGE = 50;
+    const before = Date.parse(q.get('before') ?? '') || null;
+    const [page, units, tasks, waiting, templates, live, ai, acct, events, drafts, issues, cases] = await Promise.all([
+      stayOnly ? fetchConversationOf(creds, stayOnly).then(c => c ? [c] : []) : fetchConversations(creds, PAGE, offset),
       sql`SELECT id::text AS id, name FROM units WHERE account_id = 1` as Promise<{ id: string; name: string }[]>,
       sql`SELECT reservation_id AS id, count(*)::int AS n FROM todos
            WHERE account_id = 1 AND deleted_at IS NULL AND done_at IS NULL AND reservation_id IS NOT NULL GROUP BY 1` as Promise<{ id: string; n: number }[]>,
@@ -175,6 +177,16 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
                         WHERE account_id = 1 AND deleted_at IS NULL AND reservation_id IS NOT NULL
                           AND status !~* '^(resolved|paid|dismissed|closed)$'` as Promise<{ id: string; category: string | null; requested: number | null }[]>).catch(() => []) : [],
     ]);
+    // Hostaway's page misses guests who wrote after a long silence or were never answered (pageEnd): the webhook's record
+    // names them, and each is read by itself. Newest first and capped — Hostaway allows about 15 calls in 10 seconds.
+    const end = stayOnly ? null : pageEnd(page, PAGE);
+    const missed = !end ? [] : await (sql`SELECT conversation_id AS id FROM guest_events
+        WHERE account_id = 1 AND kind = 'message' AND conversation_id IS NOT NULL AND NOT (conversation_id = ANY(${page.map(c => c.conversationId)}))
+        GROUP BY 1 HAVING max(COALESCE(msg_at, created_at)) > ${end}::timestamptz
+           AND (${before ? new Date(before).toISOString() : null}::timestamptz IS NULL OR max(COALESCE(msg_at, created_at)) <= ${before ? new Date(before).toISOString() : null}::timestamptz)
+        ORDER BY max(COALESCE(msg_at, created_at)) DESC LIMIT 12` as Promise<{ id: string }[]>).catch(() => []);
+    const extra = (await Promise.all(missed.map(m => fetchConversation(creds, m.id).catch(() => null)))).filter(c => c !== null);
+    const convs = mergeRows(page, extra);
     const issueOf = new Map(issues.map(i => [i.id, i.why]));
     const drafted = new Set(drafts.map(d => d.id));
     const triaged = new Map(events.map(e => [e.id, e]));
@@ -195,7 +207,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
       tasks: nTasks.get(c.reservationId) ?? 0, scheduled: nWait.get(c.reservationId) ?? 0, noReply: quiet(c), drafted: drafted.has(c.conversationId), issue: issueOf.get(c.reservationId) ?? null,
       pending: pendingOf(nTasks.get(c.reservationId) ?? 0, casesOf.get(c.reservationId) ?? []),
     }));
-    return json({ ok: true, rows, today, more: !stayOnly && convs.length === 50, live, aiMode: ai.mode, quo: acct[0]?.quo === true, templates });
+    return json({ ok: true, rows, today, more: !stayOnly && page.length === PAGE, next: { offset: offset + PAGE, before: end }, live, aiMode: ai.mode, quo: acct[0]?.quo === true, templates });
   } catch (e) {
     return bad(`Hostaway: ${e instanceof Error ? e.message : String(e)}`, 502);
   }

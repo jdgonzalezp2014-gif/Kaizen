@@ -266,6 +266,11 @@ or answer; for now a draft that can be sent or not; later it takes care of it."
   Guest Services → Payments (link under the list).
 
 ## Open items
+- **List order (2026-12-26):** Hostaway's `/conversations` is ordered by when the **host** last wrote (no sort parameter changes it):
+  a guest answering an old message sat at position 127, a never-answered one at the very end of 2,608. The API adds to each page the
+  conversations of `guest_events` newer than the page's end (`pageEnd`, max 12, one Hostaway call each); the screen sorts by the last
+  message of either side (`mergeRows`). Depends on the webhook: a message it never delivered is still only where Hostaway puts it.
+  Live refresh now runs also after "Show older", which works under every filter and search.
 
 - **Deploy phase 1:** `npm run migrate` (117) → push → `node --env-file=.env.local .sop-117.mjs` (SOP: new version, or the draft)
   → Settings → Integrations → Guest messages & AI: copy the webhook address into Hostaway (Settings → Integrations → Webhooks →

@@ -8,8 +8,8 @@
  */
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { saveTurnover, getStayPayments, getInbox, getInboxSms, getInboxStay, getInboxThread, inboxAction, inboxExtend, inboxSuggest, saveClaim, todoAction, type ExtendFit, type StayCase,
-  type InboxList, type InboxSms, type InboxThread } from '../api.ts';
-import { FILTERS, MAX_BODY, STAGE_LABEL, bookingLinks, channelLabel, fill, matchesFilter, searchHit, stageOf, tabOf, threadTabs, varsFor, waits,
+  type InboxList, type InboxNext, type InboxSms, type InboxThread } from '../api.ts';
+import { FILTERS, MAX_BODY, STAGE_LABEL, bookingLinks, channelLabel, fill, matchesFilter, mergeRows, searchHit, stageOf, tabOf, threadTabs, varsFor, waits,
   type Channel, type InboxFilter, type InboxRow, type Planned, type Suggestion, type ThreadMsg, type ThreadTab, type Via } from '../lib/inbox.ts';
 import { segments } from '../lib/sms.ts';
 import { HOURS, hourWord, timeOfHour } from '../lib/stay-time.ts';
@@ -64,13 +64,17 @@ export function Inbox({ canSend, canSetup, canTodos, canClaims = false, canPayme
   const [auto, setAuto] = useState(() => param('v') === 'auto');
   const [notify, setNotify] = useState<NotificationPermission | 'none'>(typeof Notification === 'undefined' ? 'none' : Notification.permission);
 
+  // The next older page; null = no more. A refresh re-reads the newest page only and never moves it.
+  const [older, setOlder] = useState<InboxNext | null>(null);
   const load = (more = false) => {
     setLoading(true);
-    return getInbox(more ? rows.length : 0)
+    const first = !rows.length;
+    return getInbox(more ? older : null)
       .then(r => {
         if (!r.ok) { setErr(r.message ?? 'Could not load the inbox.'); return; }
         setErr(''); setList(r);
-        setRows(prev => more ? [...prev, ...r.rows.filter(n => !prev.some(p => p.conversationId === n.conversationId))] : r.rows);
+        if (more || first) setOlder(r.more ? r.next : null);
+        setRows(prev => mergeRows(prev, r.rows));
       })
       .catch(e => setErr(String(e)))
       .finally(() => setLoading(false));
@@ -79,14 +83,14 @@ export function Inbox({ canSend, canSetup, canTodos, canClaims = false, canPayme
   // A guest wrote (Hostaway's webhook → GuestPing): the list is read again at once. And the address may name a
   // conversation after the screen is open — a notice's click, a link from Slack.
   useEffect(() => {
-    const fresh = () => { if (rows.length <= 50) void load(); };
+    const fresh = () => void load();
     const moved = () => { const c = param('c'); if (c) setOpenId(c); setAuto(param('v') === 'auto'); };
     window.addEventListener(GUEST_EVENT, fresh); window.addEventListener('popstate', moved);
     return () => { window.removeEventListener(GUEST_EVENT, fresh); window.removeEventListener('popstate', moved); };
   }, [rows.length]);
   // New messages while the screen is open: a quiet reload every two minutes, only while someone is looking.
   useEffect(() => {
-    const t = setInterval(() => { if (document.visibilityState === 'visible' && rows.length <= 50) void load(); }, 120_000);
+    const t = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 120_000);
     return () => clearInterval(t);
   }, [rows.length]);
 
@@ -149,7 +153,7 @@ export function Inbox({ canSend, canSetup, canTodos, canClaims = false, canPayme
         </ul>
         {loading && <p className="note ix-pad">Loading…</p>}
         {!loading && !shown.length && !err && <p className="note ix-pad">No conversations here.</p>}
-        {!loading && list?.more && filter === 'all' && !q && <button type="button" className="ix-more" onClick={() => void load(true)}>Show older</button>}
+        {!loading && older && <button type="button" className="ix-more" onClick={() => void load(true)}>Show older</button>}
       </aside>
 
       {open && list
