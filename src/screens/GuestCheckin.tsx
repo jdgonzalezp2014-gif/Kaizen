@@ -16,7 +16,7 @@ import { Hint } from '../components/Hint.tsx';
 import { money2 } from '../lib/format.ts';
 import { AIRBNB_RESOLUTION, petFee } from '../lib/upsell-charge.ts';
 import { UPSELLS, APPROVAL_NOTE, needsApproval, nights, quote, timeOptions, type GuestStay, type UpsellKind } from '../lib/guest-portal.ts';
-import { FLOW_KEY, VS_KEY, PARTY_MAX, arrivalTimes, bill, channelCovers, cleanEmail, cleanPhone, flowExtras, nextStep, partyOf, progress, rulesList, steps, SAMPLE_RULES,
+import { FLOW_KEY, VS_KEY, PARTY_MAX, arrivalTimes, bill, channelCovers, cleanEmail, cleanPhone, flowExtras, nextStep, partyOf, progress, protectionTerms, rulesList, steps, SAMPLE_RULES,
   type Arrival, type BillLine, type Flow, type Protection, type Step, type StepKey } from '../lib/guest-checkin.ts';
 
 const STEP_ICON: Record<StepKey, string> = { details: 'user', identity: 'idcard', protection: 'shield', rules: 'book', extras: 'sparkles', pay: 'card' };
@@ -268,21 +268,26 @@ function Identity({ flow, save, set }: S) {
 function ProtectionStep({ flow, p, save }: S) {
   // Owner, 2026-11-26: no "None of them" — the waiver or the deposit.
   const [pick, setPick] = useState<'waiver' | 'deposit'>(flow.protection === 'deposit' ? 'deposit' : 'waiver');
+  const terms = protectionTerms(p);
   return <>
     <div className="ci-opts" role="radiogroup" aria-label="Damage protection">
       <button role="radio" aria-checked={pick === 'waiver'} className={`card ci-plan${pick === 'waiver' ? ' on' : ''}`} onClick={() => setPick('waiver')}>
         <span className="ci-plan-top"><span className="ci-radio" aria-hidden /><b>Damage waiver</b><span className="ci-badge">Recommended</span></span>
         <span className="ci-price">{usd(p.waiver.price)}<span> once</span></span>
-        <ul className="ci-pts"><li>{usd(p.waiver.base)} a stay · {usd(p.waiver.week)} for 7+ nights · {usd(p.waiver.month)} monthly</li><li>Accidental damage covered up to {usd(p.waiver.cap)}</li><li>No hold on your card</li><li>No surprise bills after you leave</li></ul>
+        <ul className="ci-pts"><li>{usd(p.waiver.base)} a stay · {usd(p.waiver.week)} for 7+ nights · {usd(p.waiver.month)} monthly</li><li>Accidents happen: a spilled glass of wine, a broken lamp, a little extra mess</li><li>Tell us before check-out and we take care of it, up to {usd(p.waiver.cap)}</li><li>No hold on your card</li></ul>
       </button>
       <button role="radio" aria-checked={pick === 'deposit'} className={`card ci-plan${pick === 'deposit' ? ' on' : ''}`} onClick={() => setPick('deposit')}>
         <span className="ci-plan-top"><span className="ci-radio" aria-hidden /><b>Security deposit</b></span>
         <span className="ci-price">{usd(p.deposit.hold)}<span> hold</span></span>
-        <ul className="ci-pts"><li>Held on your card, not charged</li><li>Released 5–7 business days after check-out</li><li>Charged only if something is damaged</li></ul>
+        <ul className="ci-pts"><li>Pay nothing extra if all goes well</li><li>Held on your card, not charged, and released after check-out</li><li>Used only for damage, excessive mess or house rule charges</li></ul>
       </button>
     </div>
-    <p className="ci-fine">Not covered: damage on purpose, theft, smoking, unapproved pets, and anything above {usd(p.waiver.cap)}.
-      <Hint>The waiver is a one-time fee per stay ({usd(p.waiver.base)} under 7 nights, {usd(p.waiver.week)} for 7 nights or more, {usd(p.waiver.month)} for a monthly stay of 28 nights or more) that covers accidental damage during your stay, up to the limit. The deposit is a temporary hold on your card; we release it after check-out unless damage is reported.</Hint></p>
+    {/* Opens on a tap, not a hover: guests are on their phones (owner, 2026-12-31). */}
+    <details className="card ci-terms">
+      <summary>Read full terms</summary>
+      <b>Damage waiver</b>{terms.waiver.map(t => <p key={t}>{t}</p>)}
+      <b>Security deposit</b>{terms.deposit.map(t => <p key={t}>{t}</p>)}
+    </details>
     <button className="g-cta" onClick={() => save({ ...flow, protection: pick })}>{`Continue with the ${pick === 'waiver' ? 'waiver' : 'deposit'}`}</button>
   </>;
 }
@@ -462,7 +467,7 @@ export function StripePay({ lines, email, label, onPaid, beforeRedirect, back = 
         by Stripe, our payment provider, under Stripe's privacy policy and for your security — we never see or store your card number
         or any payment details.{purpose === 'checkin' && <> Your card is saved for this stay: if you chose the security deposit, it is
         held on your card near check-out (nothing is charged) and released after it; and, waiver or deposit, it may be charged for
-        damage the waiver does not cover (intentional damage, or above its limit), always after we tell you.</>}</Hint></span></p>
+        what they do not cover (see the full terms in Damage protection), always after we tell you.</>}</Hint></span></p>
   </>;
 }
 

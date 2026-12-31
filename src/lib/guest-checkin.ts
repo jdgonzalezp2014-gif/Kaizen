@@ -20,16 +20,46 @@ export interface Protection { waiver: { price: number; base: number; week: numbe
 
 /** From this many nights the week price applies, and from MONTH_NIGHTS the monthly one. */
 export const WEEK_NIGHTS = 7, MONTH_NIGHTS = 28;
-/** Owner, 2026-11-26, every listing: waiver $55 / $75 (7+ nights) / $99 (monthly) — was $12 a night, $60 minimum. Deposit $350 (2026-11-23). Caps are still placeholders. */
+/** Owner, 2026-11-26, every listing: waiver $55 / $75 (7+ nights) / $99 (monthly) — was $12 a night, $60 minimum. Deposit $350 (2026-11-23). House cap $1,500 since 2027 (was $3,000 — bookedCap). */
 const STANDARD = { base: 55, week: 75, month: 99, hold: 350 };
 const tiers = (cap: number) => ({ base: STANDARD.base, week: STANDARD.week, month: STANDARD.month, cap });
 export const PROTECTION_DEFAULTS: Record<UnitType, { waiver: { base: number; week: number; month: number; cap: number }; deposit: { hold: number } }> = {
   room: { waiver: tiers(1000), deposit: { hold: STANDARD.hold } },
   apartment: { waiver: tiers(1500), deposit: { hold: STANDARD.hold } },
-  house: { waiver: tiers(3000), deposit: { hold: STANDARD.hold } },
+  house: { waiver: tiers(1500), deposit: { hold: STANDARD.hold } },
 };
 
 export interface ProtectionOverride { waiverBase?: number | null; waiverWeek?: number | null; waiverMonth?: number | null; waiverCap?: number | null; depositHold?: number | null }
+
+/**
+ * Owner, 2026-12-31: the house cap went $3,000 → $1,500 for new bookings only. A stay booked before 2027 (Central) keeps the
+ * $3,000 it was shown, unless its record sets a cap of its own.
+ */
+const CAP_SINCE = '2027-01-01 06:00:00', OLD_HOUSE_CAP = 3000;
+export function bookedCap(type: UnitType | null | undefined, o: ProtectionOverride, bookedAt: unknown): ProtectionOverride {
+  const at = typeof bookedAt === 'string' ? bookedAt.replace('T', ' ') : '';
+  return (type ?? 'house') === 'house' && o.waiverCap == null && /^\d{4}-\d{2}-\d{2}/.test(at) && at < CAP_SINCE ? { ...o, waiverCap: OLD_HOUSE_CAP } : o;
+}
+
+/**
+ * The terms of the two options, in full (owner, 2026-12-31, after a guest asked for them in writing) — one text for the
+ * protection step ("Read full terms") and the guest AI. The waiver takes accidents and regular extra mess; theft and biohazard never.
+ */
+export function protectionTerms(p: Protection): { waiver: string[]; deposit: string[] } {
+  const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
+  return {
+    waiver: [
+      `Covers accidental damage and regular extra cleaning, up to ${usd(p.waiver.cap)}, when you tell us before check-out.`,
+      'Does not cover theft, intentional damage or gross negligence, biohazard cleaning (such as blood, vomit or human or pet waste), smoking, pet damage, parties or rule violations, lost keys, or costs above the limit. You remain responsible for these.',
+      'The waiver is non-refundable and is not insurance.',
+    ],
+    deposit: [
+      `A temporary ${usd(p.deposit.hold)} hold on your card, not a charge. We would only use it for damage, excessive mess or house rule charges. Normal wear and tear is on us.`,
+      'If something comes up, we will send you photos and the cost first. Otherwise, the full amount is released after check-out, and your bank may take 5 to 7 business days to show it.',
+      'Theft, biohazard cleaning and costs above the deposit are not limited to the deposit amount and may be charged separately.',
+    ],
+  };
+}
 
 /** The waiver for a stay of `nights`, by tier. */
 export const waiverFor = (w: { base: number; week: number; month: number }, nights: number) =>

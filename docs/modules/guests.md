@@ -329,6 +329,11 @@ $75 minimum; the arrival guide locked until paid *and* a release time; no fee on
 
 ### Damage protection per listing + listing texts (owner, 2026-11-23 — migration 122)
 
+- **Terms in full (owner, 2026-12-31, after a Napa guest asked for them in writing):** `protectionTerms(p)` is the one text — the step's
+  "Read full terms" (opens on a tap) and the guest AI. Waiver = accidents + regular extra cleaning, told before check-out, up to the cap; never
+  theft, biohazard, intent, smoking, pets, parties, keys. "No surprise bills" is gone. House cap **$1,500** for bookings from 2027-01-01
+  (Central); earlier ones keep $3,000 (`bookedCap`). The AI no longer says Airbnb guests have no deposit or waiver (they pick one since 11-26).
+
 - **Changed the same day (migration 126; Hostaway notice replaced in place on 23 listings × 3 fields, read back, `changed_by` owner-1123-500-60; then also `airbnbNotes` + `houseRules` on the same 23 for Airbnb, `changed_by` owner-1123-airbnb):** deposit **$500** (was $300), waiver minimum **$60** (was $70), $12 a night stays — waiver = max($60, $12 × nights). 126 changed only records still on $300 / $70 (all 44); `STANDARD` in guest-checkin.ts too.
 - Owner: "$300 deposit or a damage waiver of $70 minimum or $12 a night, whichever is greater" — for every listing, per listing in the
   Repository. Fees: `damage_deposit` (Refundable damage deposit, $300), `insurance_fee` (now titled **Damage waiver per night**, $12 — the same

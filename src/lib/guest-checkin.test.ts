@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { protectionOff, bill, doorCodeFor, noDoorCode, entry, portalFrom, newFlow, doneFlow, nextStep, progress, protectionFor, rulesList, steps, IDENTITY_STEP_ON, flowExtras, arrivalTimes, LATE_ARRIVAL, partyOf, PARTY_MAX, type Flow } from './guest-checkin.ts';
+import { protectionOff, bookedCap, protectionTerms, bill, doorCodeFor, noDoorCode, entry, portalFrom, newFlow, doneFlow, nextStep, progress, protectionFor, rulesList, steps, IDENTITY_STEP_ON, flowExtras, arrivalTimes, LATE_ARRIVAL, partyOf, PARTY_MAX, type Flow } from './guest-checkin.ts';
 import type { GuestStay } from './guest-portal.ts';
 
 const stay = (o: Partial<GuestStay> = {}): GuestStay => ({
@@ -14,7 +14,7 @@ const NOW = new Date('2026-11-14T12:00:00Z');
 const f = (o: Partial<Flow>): Flow => ({ ...newFlow(), ...o });
 
 test('protection: defaults by unit type, a listing value wins, blanks keep the default', () => {
-  assert.deepEqual(protectionFor('house'), { waiver: { price: 55, base: 55, week: 75, month: 99, cap: 3000 }, deposit: { hold: 350 } });
+  assert.deepEqual(protectionFor('house'), { waiver: { price: 55, base: 55, week: 75, month: 99, cap: 1500 }, deposit: { hold: 350 } });
   assert.deepEqual(protectionFor('room', { waiverBase: 35, waiverCap: null }), { waiver: { price: 35, base: 35, week: 75, month: 99, cap: 1000 }, deposit: { hold: 350 } });
   assert.equal(protectionFor('room', { depositHold: -5 }).deposit.hold, 350);
 });
@@ -179,4 +179,15 @@ test('protection off: deposit and waiver both $0 on the record → no protection
   const s = stay({ channel: 'vrbo' });
   assert.ok(!steps(newFlow(), s, off).some(x => x.key === 'protection'));
   assert.deepEqual(bill({ ...newFlow(), protection: 'waiver' }, s, off).lines, []);
+});
+
+test('the house cap is $1,500 for new bookings; one booked before 2027 keeps the $3,000 it was shown', () => {
+  const cap = (t: 'house' | 'apartment' | null, o: object, at: unknown) => protectionFor(t ?? 'house', bookedCap(t, o, at)).waiver.cap;
+  assert.equal(cap('house', {}, '2026-12-24 18:50:00'), 3000);
+  assert.equal(cap(null, {}, '2026-12-24T18:50:00Z'), 3000);
+  assert.equal(cap('house', {}, '2027-01-01 06:00:00'), 1500);
+  assert.equal(cap('house', {}, undefined), 1500);
+  assert.equal(cap('house', { waiverCap: 2000 }, '2026-12-24 18:50:00'), 2000);
+  assert.equal(cap('apartment', {}, '2026-12-24 18:50:00'), 1500);
+  assert.match(protectionTerms(protectionFor('house')).waiver[0]!, /up to \$1,500/);
 });

@@ -3420,6 +3420,11 @@ p.g-lock.g-guide { display: flex; align-items: center; gap: 8px; margin: 0; }
 .ci-price span { font-family: var(--g-text); font-size: 14px; font-weight: 400; color: var(--muted); }
 .ci-pts { margin: 0; padding: 0 0 0 28px; list-style: none; display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 14.5px; }
 .ci-pts li::before { content: '—'; color: var(--accent); margin-right: 8px; }
+/* The protection terms in full, closed until tapped (2026-12-31). */
+.ci-terms { font-size: 14.5px; }
+.ci-terms summary { cursor: pointer; min-height: 32px; line-height: 32px; font-weight: 600; }
+.ci-terms b { display: block; margin-top: 12px; }
+.ci-terms p { margin: 6px 0 0; color: var(--muted); line-height: 1.45; }
 .ci-fine { margin: 0; font-size: 13px; color: var(--muted); display: flex; align-items: flex-start; gap: 6px; }
 .ci-covered { flex-direction: row; align-items: center; gap: 14px; } .ci-covered > svg { width: 28px; height: 28px; color: var(--accent); flex: 0 0 auto; }
 .ci-covered > span { display: flex; flex-direction: column; }

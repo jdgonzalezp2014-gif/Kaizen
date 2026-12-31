@@ -22,7 +22,7 @@ import { fireStay } from './guest-outbox.ts';
 import { mirrorTodos } from './inventory.ts';
 import { todayIn } from '../../src/lib/dates.ts';
 import { SAID_PAID } from '../../src/lib/upsell-charge.ts';
-import { bill, doneFlow, doorCodeFor, entry, partyOf, protectionFor, steps, type Flow } from '../../src/lib/guest-checkin.ts';
+import { bill, bookedCap, doneFlow, doorCodeFor, entry, partyOf, protectionFor, steps, type Flow } from '../../src/lib/guest-checkin.ts';
 import { nights, type GuestStay } from '../../src/lib/guest-portal.ts';
 import { cleanFlow, isLive, lockedStay, stayFrom, testReservation } from '../../src/lib/guest-stay.ts';
 
@@ -89,7 +89,7 @@ export async function loadStay(sql: SqlFn, env: Env, id: string, now = new Date(
   const stay0 = stayFrom(r, house, { checkedIn, doorCode });
   if (!stay0) return 'This reservation has no dates yet — message us and we will help.';
   const adjust = Object.fromEntries(adjRows.map(a => [a.item, Number(a.amount)]));
-  const stay = { ...stay0, petPaid: petDone.length > 0, ...(adjRows.length ? { adjust } : {}) };
+  const stay = { ...stay0, protection: bookedCap(stay0.unitType, stay0.protection ?? {}, r.reservationDate), petPaid: petDone.length > 0, ...(adjRows.length ? { adjust } : {}) };
   // A stay the team marked as checked in (the Inbox) is done: nothing is asked again.
   const marked = checkins.some(c => c.source === 'team');
   const flow = marked ? { ...doneFlow(), protection: cleanFlow(row?.flow, { identity: true, paid: true }).protection ?? 'waiver' }
