@@ -265,7 +265,8 @@ function StayView({ stay, now, go, sent, choose, due, flow, prot, goStep }: { st
       <Reservation stay={stay} choose={choose} due={due} />
     </section>
 
-    {st.some(x => !x.done) && <CheckinProgress st={st} go={goStep} list />}
+    {(g.open || g.why !== 'steps') && (flow.paid || st.every(x => x.done)) ? <CheckinDone g={g} open={() => go('checkin')} />
+      : st.some(x => !x.done) && <CheckinProgress st={st} go={goStep} list />}
 
     <h2 className="v-h g-h">Your stay {!g.open && <span className="gx-h-lock"><Icon n="lock" /> {lockLine(g)}</span>}</h2>
     <div className="gx-tiles">
@@ -332,6 +333,21 @@ function Locked({ g, goStep, title, icon, lines = 4 }: { g: Entry; goStep: (k: S
   </section>;
 }
 
+/**
+ * Check-in finished (owner, 2026-12-31: a guest who came back saw only locks and could not tell it was done): says it is complete and
+ * when the rest opens, where the progress card was. On the home it opens the check-in section.
+ */
+function CheckinDone({ g, open }: { g: Entry; open?: () => void }) {
+  const inner = <>
+    <span className="ci-ring" style={{ ['--p' as string]: 1 }} aria-hidden><Icon n="check" /></span>
+    <span className="ci-prog-main">
+      <span className="ci-eyebrow">Online check-in</span>
+      <b className="ci-title">Check-in complete</b>
+      <span className="note">{g.open ? 'Your arrival details are ready' : g.at ? `Nothing left to do. Arrival details open here ${whenLabel(g.at)}` : 'Nothing left to do. Arrival details open here before you arrive'}</span>
+    </span></>;
+  return open ? <button type="button" className="card ci-prog ci-prog-done" onClick={open}>{inner}</button> : <section className="card ci-prog ci-prog-done">{inner}</section>;
+}
+
 /** Check-in: the online check-in steps, then — once done and released — the door code and the arrival steps. */
 function CheckinView({ stay, now, go, flow, prot, goStep }: { stay: GuestStay; now: Date; go: (s: Sec) => void } & Ck) {
   const g = entry(flow, stay, prot, now);
@@ -340,7 +356,7 @@ function CheckinView({ stay, now, go, flow, prot, goStep }: { stay: GuestStay; n
     <SecTop back={() => go('stay')}>{flow.paid || g.open ? <PaidIsland label="Checked in" /> : <StepIsland st={st} at={null} go={goStep} />}</SecTop>
     {g.open ? <><DoorCode stay={stay} /><Arrival g={stay.guide ?? null} /></>
       : <>{g.why === 'steps' && <CheckinProgress st={st} go={goStep} list />}
-        {g.why !== 'steps' && <p className="card g-guide g-lock ci-done"><Icon n="done" /> You are checked in.</p>}
+        {g.why !== 'steps' && <CheckinDone g={g} />}
         <Locked g={g} goStep={goStep} title="Door code & arrival steps" icon="key" lines={5} /></>}
   </>;
 }

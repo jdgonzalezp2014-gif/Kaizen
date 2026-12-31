@@ -3372,6 +3372,8 @@ p.g-lock.g-guide { display: flex; align-items: center; gap: 8px; margin: 0; }
 .ci-title { font-size: 21px; }
 .ci-prog-main .note { display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; }
 .ci-prog-go { grid-column: 1 / -1; }
+.ci-prog-done { width: 100%; text-align: left; font: inherit; color: var(--ink); } button.ci-prog-done { cursor: pointer; }
+.ci-prog-done .ci-ring svg { width: 26px; height: 26px; color: var(--accent); }
 .ci-list { list-style: none; margin: 0; padding: 4px 0 !important; }
 .ci-list li + li { border-top: 1px solid var(--line); }
 .ci-row { width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 18px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }

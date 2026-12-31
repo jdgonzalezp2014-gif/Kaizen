@@ -304,6 +304,10 @@ $75 minimum; the arrival guide locked until paid *and* a release time; no fee on
 - **Island (`Island`, `SecTop` in GuestCheckin.tsx):** every section opens with a round "‹" and an island of its parts — check-in steps
   (`StepIsland`), extras (`ExtrasTop`: all extras, then each), house guide (its blocks, `data-gk`; scroll moves the open one). Paid →
   one pill "✓ Payment" across, no back, "You’re all set" (what was paid stays paid).
+  The strips (island, arrival times) move with `slideTo`, sideways only — **never `scrollIntoView`**: it moves the page too, and it pulled
+  the guest back to the top at every part of the house guide (guest feedback, fixed 2026-12-31).
+- **Check-in done (`CheckinDone`, 2026-12-31):** once complete, the home and the Check-in section say "Check-in complete" and when the
+  arrival details open (before, the home's card just disappeared and only locks were left).
 - **Home:** the check-in card carries the steps (ring + list + Start/Continue; done steps reopen); tiles = Door code & access · Wi-Fi ·
   Contact (call, never locked) · House guide. Check-in section = that same card at the top, then the door code (top) and arrival steps.
 - **Extra nights from Hostaway:** `calendarFit` also returns `nightPrices` (Hostaway's price per free night); the extension picks dates on a

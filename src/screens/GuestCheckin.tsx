@@ -82,6 +82,17 @@ export function StepScreen({ k, ...pr }: Props & { k: StepKey }) {
 }
 
 /**
+ * Slides a sideways strip until its picked item is in the middle. Never `scrollIntoView` here: that also moves the page, and the strips
+ * leave the screen as the guest scrolls — each part of the house guide passed pulled the page back to the top (2026-12-31).
+ */
+function slideTo(box: HTMLElement | null, picked: string, behavior: ScrollBehavior = 'auto') {
+  const el = box?.querySelector<HTMLElement>(picked);
+  if (!box || !el) return;
+  const b = box.getBoundingClientRect(), e = el.getBoundingClientRect();
+  box.scrollBy?.({ left: (e.left + e.right - b.left - b.right) / 2, behavior });
+}
+
+/**
  * The island (owner, 2026-11-16) — the one structure every guest section shares: a round "‹" back, then the section's
  * parts as icons in one glass pill. The current part opens into a pill with its name; done ones keep a tick (tap to go
  * back to them); locked ones stay dim. Moving on closes one and opens the next (CSS transition on the label).
@@ -89,8 +100,9 @@ export function StepScreen({ k, ...pr }: Props & { k: StepKey }) {
 export type IslandItem = { key: string; icon: string; label: string; done?: boolean; locked?: boolean };
 export function Island({ items, at, pick, label }: { items: IslandItem[]; at: string | null; pick: (k: string) => void; label: string }) {
   const box = useRef<HTMLElement>(null);
-  useEffect(() => { box.current?.querySelector<HTMLElement>('.ci-isl.on')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' }); }, [at]);
-  return <nav ref={box} className={`ci-island${items.length === 1 ? ' one' : ''}`} aria-label={label}>
+  useEffect(() => { slideTo(box.current, '.ci-isl.on'); }, [at]);
+  return <nav ref={box} className={`ci-island${items.length === 1 ? ' one' : ''}`} aria-label={label}
+    onTransitionEnd={e => { if (e.propertyName === 'max-width') slideTo(box.current, '.ci-isl.on'); /* the open label has grown */ }}>
     {items.map(x => {
       const on = x.key === at;
       return <button key={x.key} className={`ci-isl${on ? ' on' : ''}${x.done ? ' done' : ''}`} disabled={x.locked} onClick={() => pick(x.key)}
@@ -202,8 +214,7 @@ function PartyStep({ label, sub, icon, value, set, min = 0, max }: { label: stri
 function TimeStrip({ times, value, set }: { times: string[]; value: string; set: (t: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const el = box.current?.querySelector<HTMLElement>('[aria-checked="true"]');
-    el?.scrollIntoView?.({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+    slideTo(box.current, '[aria-checked="true"]', 'smooth');
   }, [value]);
   return <div ref={box} className="ci-wheel" role="radiogroup" aria-label="Arrival time">
     {times.map(t => <button key={t} role="radio" aria-checked={value === t} className={value === t ? 'on' : ''} onClick={() => set(t)}>{t}</button>)}
